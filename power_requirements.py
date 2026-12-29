@@ -36,10 +36,10 @@ CPU_TURBO_WATTS = {
 
 _CERTIFICATION = re.compile(
     r'80\s*(?:PLUS|\+)\s*[-:：]?\s*'
-    r'(Titanium|Platinum|Gold|Silver|Bronze|Standard|White|티타늄|플래티넘|플래티늄|골드|실버|브론즈|스탠다드)',
+    r'(Titanium|Platinum|Gold|Silver|Bronze|Standard|White|티타늄|플래티넘|플레티넘|골드|실버|브론즈|스탠다드)',
     re.I,
 )
-_GOLD_OR_BETTER = {'gold', 'platinum', 'titanium', '골드', '플래티넘', '플래티늄', '티타늄'}
+_GOLD_OR_BETTER = {'gold', 'platinum', 'titanium', '골드', '플래티넘', '플레티넘', '티타늄'}
 
 
 def gold_or_better(psu):

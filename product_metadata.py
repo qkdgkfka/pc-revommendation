@@ -222,7 +222,14 @@ def infer_gpu_vram(text: Any) -> int:
     return max(valid) if valid else 0
 
 def infer_psu_watt(text: Any) -> int:
-    values = [safe_int(value, 0) for value in re.findall(r"\b(\d{3,4})\s*w\b", clean_visible_text(text), re.I)]
+    raw = clean_visible_text(text)
+    rated = re.search(r"(?:정격\s*출력|정격\s*파워|rated\s*power)\s*[:：]?\s*(\d{3,4})\s*w\b", raw, re.I)
+    if rated:
+        value = safe_int(rated.group(1), 0)
+        if 300 <= value <= 3000:
+            return value
+    cleaned = re.sub(r"\d{2,4}\s*[~∼\-–]\s*\d{3,4}\s*w\b", " ", raw, flags=re.I)
+    values = [safe_int(value, 0) for value in re.findall(r"\b(\d{3,4})\s*w\b", cleaned, re.I)]
     valid = [value for value in values if 300 <= value <= 3000]
     return max(valid) if valid else 0
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl, quote_plus, urlencode, urljoin, urlparse, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from datetime import datetime
 from html import unescape
 import logging
@@ -379,7 +379,7 @@ def danawa_browse_url(query: str, page: int = 1, limit: int = 40) -> str:
         ("list", "list"),
         ("boost", "Y"),
     ]
-    return "https://search.danawa.com/dsearch.php?" + urlencode(params)
+    return "https://search.danawa.com/?" + urlencode(params)
 
 def danawa_browse_category_matches(part_type: Any, category: Any, url: Any) -> bool:
     ctype = normalize_browse_part_type(part_type)
@@ -467,6 +467,8 @@ def enrich_danawa_browse_product(
     category: str,
     source_rank: int,
     spec_text: str = "",
+    *,
+    single_sku: bool = False,
 ) -> Dict[str, Any]:
     """Return a selectable retail SKU plus safe metadata needed by the UI."""
     ctype = normalize_browse_part_type(part_type)
@@ -522,7 +524,11 @@ def enrich_danawa_browse_product(
             item["vram"] = vram
         item.setdefault("vendor", "AMD" if "radeon" in normalize_text(combined_text) or "amd" in normalize_text(combined_text) else "NVIDIA")
     elif ctype == "ram":
-        item.update(parse_ram_metadata(capacity_text))
+        ram_meta = parse_ram_metadata(capacity_text)
+        if single_sku and spec_text:
+            for key, value in parse_ram_metadata(spec_text).items():
+                ram_meta.setdefault(key, value)
+        item.update(ram_meta)
         item["brand"] = infer_brand(product_name, str(item.get("brand") or ""))
     elif ctype == "mb":
         item.update(infer_mb_metadata(combined_text))
@@ -534,6 +540,9 @@ def enrich_danawa_browse_product(
         item["brand"] = infer_brand(product_name, str(item.get("brand") or ""))
     elif ctype in {"storage", "hdd"}:
         capacity = capacity_mb_from_text(capacity_text)
+        if not capacity and single_sku and spec_text:
+            spec_capacity_text = re.sub(r"최대\s*\d+(?:\.\d+)?\s*(?:tb|gb)\b", " ", spec_text, flags=re.I)
+            capacity = capacity_mb_from_text(spec_capacity_text)
         if capacity:
             item["capacity"] = capacity
         item["brand"] = infer_brand(product_name, str(item.get("brand") or ""))
@@ -673,7 +682,7 @@ def parse_compuzone_browse_products(html: str, search_url: str, part_type: str, 
         image = image_from_danawa_block(image_area.group(1), url) if image_area else ""
         spec_area = re.search(r'<div\b[^>]*class=["\']prd_subTxt["\'][^>]*>(.*?)</div>', block, re.I | re.S)
         spec = strip_html(spec_area.group(1)) if spec_area else ""
-        item = enrich_danawa_browse_product(ctype, code, name, price, url, image, DANAWA_BROWSE_DEFAULT_QUERIES[ctype], pos + 1, spec)
+        item = enrich_danawa_browse_product(ctype, code, name, price, url, image, DANAWA_BROWSE_DEFAULT_QUERIES[ctype], pos + 1, spec, single_sku=True)
         item.update(id=f"compuzone_{ctype}_{code}", shop="Compuzone", price_source="compuzone_live",
                     price_source_label="컴퓨존", source_url=url, tags=["compuzone_live"],
                     spec_text=spec[:2000], scraped_at=item["price_checked_at"])
@@ -735,12 +744,24 @@ def saved_market_page(part_type: str, query: str, page: int, limit: int, provide
     return {"items": items, "status": status if items else "unavailable",
             "total": len(rows), "has_more": start + limit < len(rows), "cached": True}
 
+class _MarketRedirectHandler(HTTPRedirectHandler):
+    # urllib in Python < 3.11 does not handle HTTP 308 Permanent Redirect.
+    http_error_308 = HTTPRedirectHandler.http_error_307
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlparse(newurl).scheme not in {"http", "https"}:
+            raise ValueError("Unsupported redirect scheme")
+        return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+
+
 def _market_fetch_html(url: str, provider: str, timeout: float = 8.0) -> str:
     if timeout <= 0:
         raise TimeoutError('Retail request deadline exceeded')
     deadline = time.monotonic() + timeout
-    headers = {**state.DANAWA_HEADERS, "Referer": "https://www.compuzone.co.kr/" if provider == "compuzone" else "https://search.danawa.com/"}
-    with urlopen(Request(url, headers=headers), timeout=timeout) as response:
+    base_headers = state.COMPUZONE_HEADERS if provider == "compuzone" else state.DANAWA_HEADERS
+    headers = {**base_headers, "Referer": "https://www.compuzone.co.kr/" if provider == "compuzone" else "https://search.danawa.com/"}
+    opener = build_opener(_MarketRedirectHandler())
+    with opener.open(Request(url, headers=headers), timeout=timeout) as response:
         chunks, remaining_bytes = [], 8_000_000
         while remaining_bytes:
             remaining = deadline - time.monotonic()

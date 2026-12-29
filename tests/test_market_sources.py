@@ -100,6 +100,41 @@ class MarketplaceParserTests(unittest.TestCase):
         self.assertEqual([], server.parse_compuzone_browse_products(compuzone_row('1013'), 'https://www.compuzone.co.kr/', 'gpu'))
         self.assertEqual([], server.parse_compuzone_browse_products(compuzone_row(name='RTX 5060 그래픽카드 지지대'), 'https://www.compuzone.co.kr/', 'gpu'))
 
+    def test_compuzone_single_sku_reads_spec_text_capacity_and_rated_watt(self):
+        ram_html = '''<ul class="product_list"><li id="li-pno-201">
+           <a class="prd_info_main_img" href="../product/product_detail.htm?ProductNo=201&MediumDivNo=1014"><img src="https://image3.compuzone.co.kr/ram.jpg"></a>
+           <a href="../product/product_detail.htm?ProductNo=201&MediumDivNo=1014" class="prdTxt">[삼성전자] 삼성 DDR5 PC5-44800</a>
+           <div class="prd_subTxt">DDR5 / 16GB / 5600MHz (PC5-44800) / 1개</div>
+           <div class="prd_price" data-price="100,000"></div></li></ul>'''
+        ssd_html = '''<ul class="product_list"><li id="li-pno-202">
+           <a class="prd_info_main_img" href="../product/product_detail.htm?ProductNo=202&MediumDivNo=1276"><img src="https://image3.compuzone.co.kr/ssd.jpg"></a>
+           <a href="../product/product_detail.htm?ProductNo=202&MediumDivNo=1276" class="prdTxt">[삼성전자] 공식인증 990 PRO M.2 NVMe 2280</a>
+           <div class="prd_subTxt">PCIeGen4 / 1TB / TLC / 최대 2TB</div>
+           <div class="prd_price" data-price="150,000"></div></li></ul>'''
+        psu_html = '''<ul class="product_list"><li id="li-pno-203">
+           <a class="prd_info_main_img" href="../product/product_detail.htm?ProductNo=203&MediumDivNo=1148"><img src="https://image3.compuzone.co.kr/psu.jpg"></a>
+           <a href="../product/product_detail.htm?ProductNo=203&MediumDivNo=1148" class="prdTxt">[FSP] VITA GD 80PLUS GOLD ATX 3.1</a>
+           <div class="prd_subTxt">ATX 파워 / 정격출력: 850W / 80 PLUS 골드 / 800~1199W</div>
+           <div class="prd_price" data-price="110,000"></div></li></ul>'''
+        ram = server.parse_compuzone_browse_products(ram_html, 'https://www.compuzone.co.kr/', 'ram')[0]
+        ssd = server.parse_compuzone_browse_products(ssd_html, 'https://www.compuzone.co.kr/', 'storage')[0]
+        psu = server.parse_compuzone_browse_products(psu_html, 'https://www.compuzone.co.kr/', 'psu')[0]
+        self.assertEqual(('DDR5', 16, 5600), (ram['type'], ram['gb'], ram['speed']))
+        self.assertEqual(1000, ssd['capacity'])
+        self.assertEqual(850, psu['watt'])
+
+    def test_danawa_browse_url_uses_canonical_root_and_honest_bot_header(self):
+        from pcbuilder import retail, runtime
+        from urllib.request import Request
+        self.assertTrue(retail.danawa_browse_url('파워서플라이', 1, 40).startswith('https://search.danawa.com/?'))
+        self.assertNotIn('Chrome/', runtime.DANAWA_HEADERS['User-Agent'])
+        handler = retail._MarketRedirectHandler()
+        req = Request('https://search.danawa.com/dsearch.php?query=PSU')
+        redirected = handler.redirect_request(req, None, 308, 'Permanent Redirect', {}, 'https://search.danawa.com/?query=PSU')
+        self.assertEqual('https://search.danawa.com/?query=PSU', redirected.full_url)
+        with self.assertRaises(ValueError):
+            handler.redirect_request(req, None, 308, 'Permanent Redirect', {}, 'file:///etc/passwd')
+
 
 class MarketplaceAvailabilityTests(unittest.TestCase):
     def setUp(self):

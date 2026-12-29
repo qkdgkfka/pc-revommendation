@@ -34,7 +34,7 @@ class PowerRequirementsTests(unittest.TestCase):
                 self.assertEqual([], self.candidates([dict(name=name, watt=850, price=30000)]))
 
     def test_gold_platinum_and_titanium_qualify(self):
-        for grade in ('Gold', 'Platinum', 'Titanium', '골드', '플래티넘', '티타늄'):
+        for grade in ('Gold', 'Platinum', 'Titanium', '골드', '플래티넘', '플레티넘', '티타늄'):
             with self.subTest(grade=grade):
                 self.assertTrue(self.candidates([dict(name=f'PSU 850W 80 PLUS {grade}', watt=850, price=100000)]))
 

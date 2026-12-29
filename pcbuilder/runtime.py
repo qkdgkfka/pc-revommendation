@@ -31,6 +31,11 @@ DANAWA_PRICE_MAX_AGE_HOURS = 24
 DANAWA_BROWSE_CACHE_TTL_SECONDS = 300
 
 DANAWA_HEADERS = {
+    "User-Agent": "PCBuilderBot/1.0",
+    "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.7,en;q=0.6",
+}
+
+COMPUZONE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/125.0 Safari/537.36",
     "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.7,en;q=0.6",

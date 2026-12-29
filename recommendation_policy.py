@@ -80,8 +80,9 @@ def preferred_ram_candidates(parts):
 def cpu_vendor(part):
     name=identity(part)
     # Retail names take precedence over stale/inconsistent derived metadata.
-    if re.search(r"intel|인텔|코어|core",name):return "intel"
-    if re.search(r"amd|ryzen|라이젠",name):return "amd"
+    # Avoid matching Korean core counts such as "(8코어/16스레드)" on AMD listings.
+    if re.search(r"\bintel\b|인텔|\bcore\b|코어\s*(?:i[3579]|ultra|울트라|프로세서|x|2)",name):return "intel"
+    if re.search(r"\bamd\b|\bryzen\b|라이젠",name):return "amd"
     return str(part.get("vendor") or "").lower()
 
 def intel_generation(part):

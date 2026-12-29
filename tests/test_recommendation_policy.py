@@ -51,6 +51,13 @@ class PolicyTests(unittest.TestCase):
     def test_retail_cpu_vendor_is_not_inferred_from_model_number_alone(self):
         import server_fixed as s
         self.assertIsNone(s.performance_reference_for_danawa_product("cpu","Intel 7600"))
+        ref = s.performance_reference_for_danawa_product("cpu", "[AMD] 라이젠7 라파엘 7800X3D (8코어/16스레드/4.2GHz/쿨러미포함)")
+        self.assertIsNotNone(ref)
+        self.assertEqual("cpu_r7_7800x3d", ref["id"])
+        from recommendation_policy import cpu_vendor
+        self.assertEqual("intel", cpu_vendor({"name": "[INTEL] 코어 i5-14400 (10코어)"}))
+        self.assertEqual("intel", cpu_vendor({"name": "코어 Ultra 7 프로세서 265K"}))
+        self.assertEqual("amd", cpu_vendor({"name": "[AMD] 라이젠7 그래니트 9800X3D (8코어/16스레드)"}))
 
     def test_target_satisfaction_beats_brand_preference(self):
         from recommendation_policy import objective_score
