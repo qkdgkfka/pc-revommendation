@@ -1,11 +1,13 @@
 """Pure request normalization and MIME helpers."""
 from __future__ import annotations
 
-from pathlib import Path
 import json
 from product_metadata import normalize_text, safe_int
 from typing import Any, Dict, List
-from . import runtime as state
+
+
+def clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
+    return max(lo, min(hi, x))
 
 
 def resolution_key(value: Any) -> str:
@@ -42,17 +44,3 @@ def stable_seed(payload: Dict[str, Any]) -> int:
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False)
     return abs(hash(blob)) % (2**32)
 
-def guess_mime(path: Path) -> str:
-    return {
-        ".html": "text/html; charset=utf-8",
-        ".js": "application/javascript; charset=utf-8",
-        ".css": "text/css; charset=utf-8",
-        ".json": "application/json; charset=utf-8",
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".svg": "image/svg+xml",
-        ".ico": "image/x-icon",
-        ".woff2": "font/woff2",
-        ".txt": "text/plain; charset=utf-8",
-    }.get(path.suffix.lower(), "application/octet-stream")

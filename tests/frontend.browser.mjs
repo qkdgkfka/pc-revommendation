@@ -1,6 +1,7 @@
 // Browser plugin not available. Playwright validates unchanged UI flows with deterministic HTTP fixtures.
-import { chromium, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { GAME_OPTIONS } from "../src/domain/options.js";
+import { launchBrowser, screenshotPath } from "./browser-support.mjs";
 const origin = process.env.FRONTEND_URL || "http://127.0.0.1:5173";
 const observed = "2026-09-24T14:00:00Z";
 const product = (id, name, specs = {}, extra = {}) => ({
@@ -231,7 +232,7 @@ const recommendation = {
     ]),
   ),
 };
-const browser = await chromium.launch({ headless: true, channel: "chrome" });
+const browser = await launchBrowser();
 const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
   }),
@@ -360,7 +361,7 @@ try {
   await expect(gameOptions).toHaveCount(0);
   await expect(gameTrigger).toBeFocused();
   await page.screenshot({
-    path: "/tmp/site2-ui-initial-desktop.png",
+    path: screenshotPath("ui-initial-desktop"),
     fullPage: false,
     animations: "disabled",
   });
@@ -497,7 +498,7 @@ try {
   ).toHaveCount(3);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: "/tmp/site2-unlimited-desktop.png",
+    path: screenshotPath("unlimited-desktop"),
     fullPage: false,
   });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -510,7 +511,7 @@ try {
   )
     throw new Error("Unlimited recommendation mobile overflow");
   await page.screenshot({
-    path: "/tmp/site2-unlimited-mobile.png",
+    path: screenshotPath("unlimited-mobile"),
     fullPage: false,
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -533,7 +534,7 @@ try {
   await expect(page.locator(".ai-progress")).not.toContainText(/\d+초 경과/);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: "/tmp/site2-recommendation-loading-desktop.png",
+    path: screenshotPath("recommendation-loading-desktop"),
     fullPage: false,
     animations: "disabled",
   });
@@ -544,7 +545,7 @@ try {
   )
     throw new Error("Loading recommendation mobile overflow");
   await page.screenshot({
-    path: "/tmp/site2-recommendation-loading-mobile.png",
+    path: screenshotPath("recommendation-loading-mobile"),
     fullPage: false,
   });
   await page.getByRole("button", { name: "분석 취소", exact: true }).click();
@@ -769,7 +770,7 @@ try {
   ).toEqual([]);
   await page.waitForTimeout(300);
   await page.screenshot({
-    path: "/tmp/site2-after-desktop.png",
+    path: screenshotPath("after-desktop"),
     fullPage: false,
   });
   await page.locator("#viewAiBtn").click();
@@ -839,7 +840,7 @@ try {
         }),
     );
   await page.screenshot({
-    path: "/tmp/site2-after-mobile.png",
+    path: screenshotPath("after-mobile"),
     fullPage: false,
   });
   if (
@@ -905,12 +906,12 @@ try {
           "all remaining storage, power, case and software categories",
         ],
         screenshots: [
-          "/tmp/site2-recommendation-loading-desktop.png",
-          "/tmp/site2-recommendation-loading-mobile.png",
-          "/tmp/site2-after-desktop.png",
-          "/tmp/site2-after-mobile.png",
-          "/tmp/site2-unlimited-desktop.png",
-          "/tmp/site2-unlimited-mobile.png",
+          screenshotPath("recommendation-loading-desktop"),
+          screenshotPath("recommendation-loading-mobile"),
+          screenshotPath("after-desktop"),
+          screenshotPath("after-mobile"),
+          screenshotPath("unlimited-desktop"),
+          screenshotPath("unlimited-mobile"),
         ],
       },
       null,

@@ -4,7 +4,7 @@ import random
 import unittest
 from unittest.mock import patch
 
-import server_fixed as server
+import services as server
 
 
 def plan(name, gpu=50, cpu=50, fps=80, low1=60, power=50, score=1, ram=32):
@@ -81,8 +81,8 @@ class OrderedSelectionTests(unittest.TestCase):
 class CatalogRecommendationTests(unittest.TestCase):
     def setUp(self):
         # Never crawl, refresh prices, or alter the user's SQLite database.
-        for target in ("db_lookup_price", "db_lookup_price_info", "db_lookup_benchmarks"):
-            patcher = patch_backend(server, target, return_value=None)
+        for target, value in (("db_lookup_price", None), ("db_lookup_price_info", None), ("db_lookup_benchmarks", [])):
+            patcher = patch_backend(server, target, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
 

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { GAME_OPTIONS } from '../src/domain/options.js';
 
+// Windows installs Python as python; python3 there is only a Microsoft Store placeholder.
+const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+
 test('offline and live game choices stay identical with at least 200 games and searchable metadata', () => {
-  const live = JSON.parse(execFileSync('python3', ['-c',
+  const live = JSON.parse(execFileSync(PYTHON, ['-X', 'utf8', '-c',
     'import json; from server_catalogs import GAME_OPTIONS; print(json.dumps(GAME_OPTIONS))'],
     { cwd: new URL('..', import.meta.url), encoding: 'utf8' }));
   assert.ok(GAME_OPTIONS.length >= 200);

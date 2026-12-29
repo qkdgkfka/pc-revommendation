@@ -1,16 +1,42 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+import sys
 import tempfile
 from threading import Event, Lock
 import time
 import unittest
 from unittest.mock import patch
 
-from pcbuilder.cache import MemoryCache, SingleFlight
+from pcbuilder.cache import BoundedDict, MemoryCache, SingleFlight
 from pcbuilder import database, runtime
 from pcbuilder.revisions import freshness_ttl
+
+
+class BoundedDictTests(unittest.TestCase):
+    def test_oldest_entry_leaves_first_and_rewriting_makes_an_entry_the_newest(self):
+        cache = BoundedDict(3)
+        for key in 'abc':
+            cache[key] = key
+        cache['a'] = 'again'
+        cache['d'] = 'd'
+        self.assertEqual({'c': 'c', 'a': 'again', 'd': 'd'}, cache)
+
+    def test_concurrent_writers_never_exceed_the_limit(self):
+        self.addCleanup(sys.setswitchinterval, sys.getswitchinterval())
+        sys.setswitchinterval(1e-6)  # Interleave the threads as often as possible.
+        cache = BoundedDict(16)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            sizes = list(pool.map(lambda key: (cache.__setitem__(key, key), len(cache))[1], range(4000)))
+        self.assertLessEqual(max(sizes), 16)
+        self.assertEqual(16, len(cache))
+
+    def test_caches_filled_by_client_input_are_bounded(self):
+        for cache in (runtime.IMAGE_URL_CACHE, runtime.MARKET_BROWSE_CACHE,
+                      runtime.BENCHMARK_LOOKUP_CACHE, runtime.RECOMMENDATION_CACHE):
+            self.assertIsInstance(cache, BoundedDict)
 
 
 class CachePerformanceTests(unittest.TestCase):
@@ -102,7 +128,7 @@ class CachePerformanceTests(unittest.TestCase):
     def test_snapshot_connection_is_read_only(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'pc.db'
-            with sqlite3.connect(path) as conn:
+            with closing(sqlite3.connect(path)) as conn, conn:
                 conn.execute('CREATE TABLE sample(value TEXT)')
             with patch.object(runtime, 'DB_PATH', path):
                 conn = database._ensure_db_connection()
@@ -115,13 +141,13 @@ class CachePerformanceTests(unittest.TestCase):
     def test_changed_database_refreshes_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'pc.db'
-            with sqlite3.connect(path) as conn:
+            with closing(sqlite3.connect(path)) as conn, conn:
                 conn.execute('CREATE TABLE components(id INTEGER, type TEXT, name TEXT)')
                 conn.execute("INSERT INTO components VALUES (1,'GPU','first')")
             with patch.object(runtime, 'DB_PATH', path), patch.object(runtime, 'DB_CACHE', {}):
                 database.ensure_db_cache_loaded()
                 self.assertEqual(1, len(runtime.DB_CACHE['components']))
-                with sqlite3.connect(path) as conn:
+                with closing(sqlite3.connect(path)) as conn, conn:
                     conn.execute("INSERT INTO components VALUES (2,'GPU','second')")
                 database.ensure_db_cache_loaded()
                 self.assertEqual(2, len(runtime.DB_CACHE['components']))

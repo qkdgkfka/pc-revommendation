@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import game_benchmarks as benchmarks
-from pcbuilder import fps
+from pcbuilder import games
 from test_empirical_fps import observation
 
 
@@ -54,45 +54,45 @@ class GameAliasIndexPerformanceTests(unittest.TestCase):
         ]
 
     def test_warm_lookup_only_normalizes_request(self):
-        with patch.object(fps, 'GAME_OPTIONS', self.options()):
-            self.assertEqual('first', fps.normalized_game_key('Shared Alias'))
-            with patch.object(fps, 'normalize_text', wraps=fps.normalize_text) as normalize:
-                self.assertEqual('second', fps.normalized_game_key('Other Alias'))
-                self.assertEqual('first', fps.normalized_game_key('First Game'))
+        with patch.object(games, 'GAME_OPTIONS', self.options()):
+            self.assertEqual('first', games.normalized_game_key('Shared Alias'))
+            with patch.object(games, 'normalize_text', wraps=games.normalize_text) as normalize:
+                self.assertEqual('second', games.normalized_game_key('Other Alias'))
+                self.assertEqual('first', games.normalized_game_key('First Game'))
             self.assertEqual(2, normalize.call_count)
 
     def test_first_match_and_existing_fallback_aliases_are_preserved(self):
         options = self.options()
-        with patch.object(fps, 'GAME_OPTIONS', options):
-            self.assertEqual('first', fps.normalized_game_key(' SHARED ALIAS '))
-            self.assertEqual('csgo2', fps.normalized_game_key('cs2'))
-            self.assertEqual('unknown_game', fps.normalized_game_key('Unknown Game'))
+        with patch.object(games, 'GAME_OPTIONS', options):
+            self.assertEqual('first', games.normalized_game_key(' SHARED ALIAS '))
+            self.assertEqual('csgo2', games.normalized_game_key('cs2'))
+            self.assertEqual('unknown_game', games.normalized_game_key('Unknown Game'))
             options[0]['aliases'].append('cs2')
-            self.assertEqual('first', fps.normalized_game_key('cs2'))
+            self.assertEqual('first', games.normalized_game_key('cs2'))
             options.reverse()
-            self.assertEqual('second', fps.normalized_game_key('Shared Alias'))
+            self.assertEqual('second', games.normalized_game_key('Shared Alias'))
 
     def test_in_place_alias_label_and_id_edits_invalidate_index(self):
         options = self.options()
-        with patch.object(fps, 'GAME_OPTIONS', options):
-            self.assertEqual('first', fps.normalized_game_key('Shared Alias'))
+        with patch.object(games, 'GAME_OPTIONS', options):
+            self.assertEqual('first', games.normalized_game_key('Shared Alias'))
             options[0]['aliases'][0] = 'New Alias'
-            self.assertEqual('second', fps.normalized_game_key('Shared Alias'))
-            self.assertEqual('first', fps.normalized_game_key('New Alias'))
+            self.assertEqual('second', games.normalized_game_key('Shared Alias'))
+            self.assertEqual('first', games.normalized_game_key('New Alias'))
             options[0]['label'] = 'New Label'
-            self.assertEqual('first_game', fps.normalized_game_key('First Game'))
-            self.assertEqual('first', fps.normalized_game_key('New Label'))
+            self.assertEqual('first_game', games.normalized_game_key('First Game'))
+            self.assertEqual('first', games.normalized_game_key('New Label'))
             options[0]['id'] = 'updated'
-            self.assertEqual('updated', fps.normalized_game_key('New Label'))
+            self.assertEqual('updated', games.normalized_game_key('New Label'))
 
     def test_same_length_option_replacement_and_append_invalidate_index(self):
         options = self.options()
-        with patch.object(fps, 'GAME_OPTIONS', options):
-            self.assertEqual('first', fps.normalized_game_key('Shared Alias'))
+        with patch.object(games, 'GAME_OPTIONS', options):
+            self.assertEqual('first', games.normalized_game_key('Shared Alias'))
             options[0] = {'id': 'new', 'label': 'New Game', 'aliases': ['Shared Alias']}
-            self.assertEqual('new', fps.normalized_game_key('Shared Alias'))
+            self.assertEqual('new', games.normalized_game_key('Shared Alias'))
             options.append({'id': 'third', 'label': 'Third Game'})
-            self.assertEqual('third', fps.normalized_game_key('Third Game'))
+            self.assertEqual('third', games.normalized_game_key('Third Game'))
 
 
 if __name__ == '__main__':

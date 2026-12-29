@@ -1,12 +1,15 @@
-from backend_patch import patch_backend
+from backend_patch import patch_backend, patch_saved_products
 import io
 import tempfile
+from email.message import Message
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
 import product_images as images
-import server_fixed as server
+from retailer_pages import read_danawa_page
+import services as server
+from downloads import AllowedRedirects, Download
 
 
 class ProductImageTests(unittest.TestCase):
@@ -24,22 +27,24 @@ class ProductImageTests(unittest.TestCase):
         data = b"\xff\xd8\xffreal-photo"
         images.persist_product_image(url, data)
         images._cache.clear()
-        with patch_backend(images, "build_opener", side_effect=AssertionError("network")):
+        with patch_backend(images, "download", side_effect=AssertionError("network")):
             self.assertEqual((data, "image/jpeg"), images.fetch_product_image(url))
 
     def test_lazy_photo_wins_over_placeholder_src(self):
-        html = '<img src="/images/noimg.gif" data-original="//img.danuri.io/ram.jpg">'
-        self.assertEqual('https://img.danuri.io/ram.jpg', server.image_from_danawa_block(html, 'https://prod.danawa.com/'))
+        html = '''<li id="productItem7" class="prod_item"><p class="prod_name"><a href="/info/?pcode=7">Samsung DDR5 16GB</a></p>
+            <img src="/images/noimg.gif" data-original="//img.danuri.io/ram.jpg"><input id="min_price_7" value="90000"></li>'''
+        product, = read_danawa_page(html, 'https://prod.danawa.com/').products
+        self.assertEqual('https://img.danuri.io/ram.jpg', product.image_url)
 
     def test_failed_lookup_can_be_retried(self):
-        with patch_backend(server, 'saved_products', return_value=[]), patch_backend(server, 'fetch_market_top_product', side_effect=[None, {'image_url': 'https://img.danuri.io/psu.jpg'}]) as lookup:
+        with patch_saved_products(), patch_backend(server, 'fetch_market_top_product', side_effect=[None, {'image_url': 'https://img.danuri.io/psu.jpg'}]) as lookup:
             self.assertEqual('', server.resolve_part_image_url('Example PSU', 'psu'))
             self.assertEqual('https://img.danuri.io/psu.jpg', server.resolve_part_image_url('Example PSU', 'psu'))
             self.assertEqual(2, lookup.call_count)
 
     def test_saved_photo_does_not_require_fresh_price_search(self):
         photo = 'https://img.danuri.io/ssd.jpg'
-        with patch_backend(server, 'saved_products', return_value=[{'name': 'Samsung 990 PRO 1TB', 'image_url': photo, 'stale': True}]), patch_backend(server, 'fetch_market_top_product') as lookup:
+        with patch_saved_products([{'name': 'Samsung 990 PRO 1TB', 'image_url': photo, 'stale': True}]), patch_backend(server, 'fetch_market_top_product') as lookup:
             self.assertEqual(photo, server.resolve_part_image_url('Samsung 990 PRO 1TB', 'storage'))
             lookup.assert_not_called()
 
@@ -47,7 +52,14 @@ class ProductImageTests(unittest.TestCase):
         for url in ('http://127.0.0.1/a', 'https://img.danuri.io.evil.test/a', 'https://user@img.danuri.io/a', 'https://img.danuri.io:8888/a', 'file:///test'):
             self.assertEqual('', images.retailer_image_url(url))
         with self.assertRaises(ValueError):
-            images.RetailImageRedirect().redirect_request(None, None, 302, '', {}, 'http://127.0.0.1/a')
+            AllowedRedirects(images.retailer_image_url).redirect_request(None, None, 302, '', {}, 'http://127.0.0.1/a')
+
+    def test_a_response_that_is_not_an_image_is_neither_delivered_nor_stored(self):
+        url = 'https://img.danuri.io/page.jpg'
+        with patch_backend(images, 'download', return_value=Download(b'<script>alert(1)</script>', Message())):
+            self.assertIsNone(images.fetch_product_image(url))
+        self.assertIsNone(images.disk_product_image(url))
+        self.assertEqual([], list(Path(self.directory.name).iterdir()))
 
     def test_proxy_delivers_image_bytes_instead_of_redirect(self):
         handler = Mock()
@@ -70,7 +82,7 @@ class ProductImageTests(unittest.TestCase):
     def test_failed_server_fetch_offers_valid_photo_to_browser(self):
         handler = Mock(wfile=io.BytesIO())
         photo = 'https://img.danuri.io/ram.jpg'
-        with patch_backend(server, 'saved_products', return_value=[]), \
+        with patch_saved_products(), \
              patch_backend(server, 'fetch_product_image', return_value=None), \
              patch_backend(server, 'resolve_part_image_url', return_value=''):
             server.send_part_image(handler, {'name': 'Example RAM', 'type': 'ram', 'image_url': photo})
@@ -82,7 +94,7 @@ class ProductImageTests(unittest.TestCase):
     def test_product_page_is_never_used_as_image_redirect(self):
         handler = Mock(wfile=io.BytesIO())
         page = 'https://prod.danawa.com/info/?pcode=123'
-        with patch_backend(server, 'saved_products', return_value=[]), \
+        with patch_saved_products(), \
              patch_backend(server, 'fetch_product_image', return_value=None), \
              patch_backend(server, 'resolve_part_image_url', return_value=''), \
              patch_backend(server, 'fetch_product_page_image', return_value=''):
@@ -94,7 +106,7 @@ class ProductImageTests(unittest.TestCase):
     def test_other_retail_page_is_not_used_as_image_redirect(self):
         handler = Mock(wfile=io.BytesIO())
         page = 'https://www.corsair.com/us/en/p/psu/example'
-        with patch_backend(server, 'saved_products', return_value=[]), \
+        with patch_saved_products(), \
              patch_backend(server, 'fetch_product_image', return_value=None), \
              patch_backend(server, 'resolve_part_image_url', return_value=''):
             server.send_part_image(handler, {'name': 'Example PSU', 'type': 'psu', 'image_url': page})
@@ -107,7 +119,7 @@ class ProductImageTests(unittest.TestCase):
     def test_saved_sku_url_ignores_search_parameters_and_translated_name(self):
         row = {'name': '삼성전자 SSD', 'url': 'https://prod.danawa.com/info/?pcode=123&keyword=SSD',
                'image_url': 'https://img.danuri.io/ssd.jpg'}
-        with patch_backend(server, 'saved_products', return_value=[row]):
+        with patch_saved_products([row]):
             self.assertEqual(row['image_url'], server.resolve_part_image_url(
                 'Samsung SSD', 'storage', 'https://prod.danawa.com/info/?pcode=123'))
 
@@ -117,7 +129,7 @@ class ProductImageTests(unittest.TestCase):
             {'name': '삼성전자 990 PRO M.2 NVMe (1TB)', 'image_url': 'https://img.danuri.io/pro.jpg'},
             {'name': '삼성전자 990 EVO Plus M.2 NVMe (1TB)', 'image_url': 'https://img.danuri.io/right.jpg'},
         ]
-        with patch_backend(server, 'saved_products', return_value=rows), patch_backend(server, 'fetch_market_top_product', return_value=None):
+        with patch_saved_products(rows), patch_backend(server, 'fetch_market_top_product', return_value=None):
             self.assertEqual(rows[2]['image_url'], server.resolve_part_image_url('Samsung 990 EVO Plus NVMe SSD 1TB', 'storage'))
 
     def test_compuzone_photo_is_preferred_and_failure_tries_next_source(self):
@@ -129,7 +141,7 @@ class ProductImageTests(unittest.TestCase):
         data = b'\xff\xd8\xffreal-photo'
         def fetch(url):
             return (data, 'image/jpeg') if url == rows[0]['image_url'] else None
-        with patch_backend(server, 'saved_products', return_value=rows), patch_backend(server, 'fetch_product_image', side_effect=fetch):
+        with patch_saved_products(rows), patch_backend(server, 'fetch_product_image', side_effect=fetch):
             self.assertEqual(rows[1]['image_url'], server.resolve_part_image_url('Example SSD 1TB', 'storage'))
             server.send_part_image(handler, {'name': 'Example SSD 1TB', 'type': 'storage'})
         self.assertEqual(data, handler.wfile.getvalue())
@@ -137,7 +149,7 @@ class ProductImageTests(unittest.TestCase):
     def test_real_sku_does_not_borrow_photo_from_similar_product(self):
         row = {'name': 'Samsung 990 PRO 1TB', 'url': 'https://prod.danawa.com/info/?pcode=999',
                'image_url': 'https://img.danuri.io/wrong.jpg'}
-        with patch_backend(server, 'saved_products', return_value=[row]), patch_backend(server, 'fetch_market_top_product', return_value=None):
+        with patch_saved_products([row]), patch_backend(server, 'fetch_market_top_product', return_value=None):
             self.assertEqual('', server.resolve_part_image_url('Samsung 990 PRO 1TB', 'storage',
                              'https://prod.danawa.com/info/?pcode=123'))
 

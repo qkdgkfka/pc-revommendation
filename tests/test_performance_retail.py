@@ -37,9 +37,9 @@ class RetailPerformanceTests(unittest.TestCase):
         with patch.object(retail, '_market_fetch_html', side_effect=fetch), \
              patch.object(retail, 'saved_market_page', return_value={'items': []}), \
              ThreadPoolExecutor(max_workers=2) as pool:
-            first = pool.submit(retail._market_source_page, 'ram', '', 1, 40, 'danawa', False, 1, False)
+            first = pool.submit(retail.market_source_page, 'ram', '', 1, 40, 'danawa', False, 1, False)
             self.assertTrue(started.wait(1))
-            second = pool.submit(retail._market_source_page, 'ram', '', 1, 40, 'danawa', False, 1, False)
+            second = pool.submit(retail.market_source_page, 'ram', '', 1, 40, 'danawa', False, 1, False)
             time.sleep(.02)
             release.set()
             self.assertEqual('unavailable', first.result(timeout=1)['status'])

@@ -4,7 +4,7 @@ import math
 import random
 from unittest.mock import patch
 from pcbuilder import recommendation as rec
-from pcbuilder import database, fps
+from pcbuilder import database, fps_model, games
 from server_catalogs import CATALOGS, GAME_OPTIONS
 
 from recommendation_policy import gaming_objective
@@ -58,7 +58,18 @@ class GameRecommendationAccuracyTests(unittest.TestCase):
 
 
 class AllGameRecommendationTests(unittest.TestCase):
-    def test_all_games_and_resolutions_use_valid_fps_and_compatible_ordered_recommendations(self):
+    """Every game has valid FPS and compatible, ordered recommendations."""
+
+    def test_every_game_at_fhd(self):
+        self.check_every_game('1080')
+
+    def test_every_game_at_qhd(self):
+        self.check_every_game('1440')
+
+    def test_every_game_at_4k(self):
+        self.check_every_game('2160')
+
+    def check_every_game(self, resolution):
         identifiers = {
             'gpu': {'gpu_rtx4060', 'gpu_rtx5070', 'gpu_rtx5080', 'gpu_rx9070xt'},
             'cpu': {'cpu_r5_7600', 'cpu_r7_7800x3d', 'cpu_r7_9800x3d'},
@@ -69,31 +80,35 @@ class AllGameRecommendationTests(unittest.TestCase):
                      for kind, ids in identifiers.items()}
         with patch.object(database, 'db_lookup_price', return_value=None), \
              patch.object(database, 'db_lookup_price_info', return_value=None), \
-             patch.object(fps, 'db_lookup_benchmarks', return_value=[]):
+             patch.object(fps_model, 'db_lookup_benchmarks', return_value=[]):
             for game in GAME_OPTIONS:
-                for resolution in ('1080', '1440', '2160'):
-                    with self.subTest(game=game['id'], resolution=resolution):
-                        query = dict(game=game['id'], resolution=resolution, refresh=144,
-                                     budget_mode='unlimited')
-                        shared = {}
-                        candidates = {tier: rec.build_tier_candidates(
-                            query, tier, random.Random(0), inventory=inventory, shared_fps=shared)
-                            for tier in ('low', 'mid', 'high')}
-                        selected = rec.select_ordered_tier_plans(candidates)
-                        plans = [plan for plan in selected.values() if plan]
-                        self.assertTrue(plans)
-                        for previous, current in zip(plans, plans[1:]):
-                            self.assertGreater(rec.tier_upgrade_quality(previous, current), 0)
-                        for plan in plans:
-                            self.assertTrue(plan['compatibility']['compatible'])
-                            self.assertGreaterEqual(plan['parts']['psu']['watt'], plan['debug']['recommended_psu_watt'])
-                            for preset, average in plan['fps']['fps_by_option'].items():
-                                self.assertTrue(math.isfinite(average) and average > 0)
-                                low = plan['fps']['low1_by_option'][preset]
-                                self.assertTrue(0 < low <= average) if low is not None else self.assertEqual('unavailable', plan['fps']['option_evidence'][preset]['low1_method'])
-                                cap = fps.game_frame_cap(game['id'])
-                                if cap:
-                                    self.assertLessEqual(average, cap)
+                with self.subTest(game=game['id'], resolution=resolution):
+                    query = dict(game=game['id'], resolution=resolution, refresh=144,
+                                 budget_mode='unlimited')
+                    shared = {}
+                    candidates = {tier: rec.build_tier_candidates(
+                        query, tier, random.Random(0), inventory=inventory, shared_fps=shared)
+                        for tier in ('low', 'mid', 'high')}
+                    selected = rec.select_ordered_tier_plans(candidates)
+                    plans = [plan for plan in selected.values() if plan]
+                    self.assertTrue(plans)
+                    for previous, current in zip(plans, plans[1:]):
+                        self.assertGreater(rec.tier_upgrade_quality(previous, current), 0)
+                    for plan in plans:
+                        self.check_plan(plan, games.game_frame_cap(game['id']))
+
+    def check_plan(self, plan, frame_cap):
+        self.assertTrue(plan['compatibility']['compatible'])
+        self.assertGreaterEqual(plan['parts']['psu']['watt'], plan['debug']['recommended_psu_watt'])
+        for preset, average in plan['fps']['fps_by_option'].items():
+            self.assertTrue(math.isfinite(average) and average > 0)
+            if frame_cap:
+                self.assertLessEqual(average, frame_cap)
+            low = plan['fps']['low1_by_option'][preset]
+            if low is None:
+                self.assertEqual('unavailable', plan['fps']['option_evidence'][preset]['low1_method'])
+            else:
+                self.assertTrue(0 < low <= average)
 
 
 if __name__ == '__main__':

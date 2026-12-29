@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import re
+from contextlib import closing
 from retailer_parsing import (
     append_danawa_query_suffix, category_from_danawa_block as shared_category_from_danawa_block,
     danawa_category_label_matches, danawa_gpu_name_rejected, danawa_regex_products,
@@ -21,12 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote_plus, urljoin
-from urllib.request import Request, urlopen
 
-try:
-    import requests
-except Exception:  # pragma: no cover - requests is optional.
-    requests = None
+from downloads import download_source
 
 try:
     from bs4 import BeautifulSoup, Tag
@@ -195,10 +192,7 @@ STORAGE_DANAWA_CATEGORY_IDS = {"112760"}
 # ─────────────────────────────────────────────────────────────
 # DB initialisation
 # ─────────────────────────────────────────────────────────────
-def init_db(db_path: Path = DB_PATH) -> None:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript("""
+_SCHEMA = """
     CREATE TABLE IF NOT EXISTS components (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         type       TEXT NOT NULL,
@@ -234,22 +228,26 @@ def init_db(db_path: Path = DB_PATH) -> None:
         scraped_at   TEXT DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(component_id, game, resolution, setting, source_url)
     );
-    """)
-    cols = {row[1] for row in conn.execute("PRAGMA table_info(components)").fetchall()}
-    if "brand" not in cols:
-        conn.execute("ALTER TABLE components ADD COLUMN brand TEXT")
-    if "model" not in cols:
-        conn.execute("ALTER TABLE components ADD COLUMN model TEXT")
-    if "socket" not in cols:
-        conn.execute("ALTER TABLE components ADD COLUMN socket TEXT")
-    if "vram" not in cols:
-        conn.execute("ALTER TABLE components ADD COLUMN vram INTEGER")
-    if "perf_score" not in cols:
-        conn.execute("ALTER TABLE components ADD COLUMN perf_score INTEGER DEFAULT 0")
-    if "msrp" not in cols:
-        conn.execute("ALTER TABLE components ADD COLUMN msrp INTEGER DEFAULT 0")
-    conn.commit()
-    conn.close()
+"""
+# Columns that a database created by an earlier version can lack.
+_ADDED_COLUMNS = {
+    "brand": "TEXT",
+    "model": "TEXT",
+    "socket": "TEXT",
+    "vram": "INTEGER",
+    "perf_score": "INTEGER DEFAULT 0",
+    "msrp": "INTEGER DEFAULT 0",
+}
+
+
+def init_db(db_path: Path = DB_PATH) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(str(db_path))) as conn, conn:
+        conn.executescript(_SCHEMA)
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(components)")}
+        for column, definition in _ADDED_COLUMNS.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE components ADD COLUMN {column} {definition}")
 
 # ─────────────────────────────────────────────────────────────
 # Name normalisation helpers
@@ -303,17 +301,8 @@ def fps_from_score_cell(s: str) -> Optional[float]:
 def fetch_html(url: str, retries: int = 3) -> str:
     for attempt in range(retries):
         try:
-            if requests is not None:
-                r = requests.get(url, headers=HEADERS, timeout=20)
-                r.raise_for_status()
-                return r.text
-
-            req = Request(url, headers=HEADERS)
-            with urlopen(req, timeout=20) as resp:
-                raw = resp.read()
-                charset = resp.headers.get_content_charset() or "utf-8"
-            return raw.decode(charset, errors="ignore")
-        except Exception as e:
+            return download_source(url, headers=HEADERS, timeout=20).text()
+        except OSError:
             if attempt == retries - 1:
                 raise
             time.sleep(2 ** attempt)
@@ -854,9 +843,8 @@ def import_csv(path: Path, db_path: Path = DB_PATH) -> int:
       component_name,component_type,game,resolution,setting,avg_fps,low1_fps,source_url
       "NVIDIA RTX 4090",GPU,valorant,1080,low,540,480,https://...
     """
-    conn = sqlite3.connect(str(db_path))
     count = 0
-    with open(path, newline="", encoding="utf-8-sig") as f:
+    with closing(sqlite3.connect(str(db_path))) as conn, conn, open(path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         for row in reader:
             name   = normalize_gpu_name(row.get("component_name", "").strip())
@@ -875,8 +863,6 @@ def import_csv(path: Path, db_path: Path = DB_PATH) -> int:
             upsert_benchmark(conn, cid, game, res, sett, avg, low1, url)
             count += 1
 
-    conn.commit()
-    conn.close()
     print(f"[import_csv] Imported {count} rows from {path}")
     return count
 
@@ -926,18 +912,16 @@ def crawl_all(db_path: Path = DB_PATH) -> None:
         return
 
     init_db(db_path)
-    conn = sqlite3.connect(str(db_path))
     total = 0
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        for site_tag, url, component_name, component_type in SOURCE_URLS:
+            print(f"[crawl] {component_name} ({site_tag}) ← {url}")
+            try:
+                total += crawl_url(url, component_name, component_type, conn, site_tag)
+            except Exception as e:
+                print(f"  [error] {e}")
+            time.sleep(2)
 
-    for site_tag, url, component_name, component_type in SOURCE_URLS:
-        print(f"[crawl] {component_name} ({site_tag}) ← {url}")
-        try:
-            total += crawl_url(url, component_name, component_type, conn, site_tag)
-        except Exception as e:
-            print(f"  [error] {e}")
-        time.sleep(2)
-
-    conn.close()
     print(f"\n[done] Total benchmark rows stored: {total}")
 
 
@@ -962,18 +946,17 @@ def crawl_danawa_price(conn: sqlite3.Connection, ctype: str, name: str) -> bool:
 
 def crawl_prices(db_path: Path = DB_PATH, limit: int = 0, delay: float = 1.0) -> None:
     init_db(db_path)
-    conn = sqlite3.connect(str(db_path))
     targets = PRICE_TARGETS[:limit] if limit and limit > 0 else PRICE_TARGETS
     stored = 0
-    for ctype, name in targets:
-        print(f"[price] {name}")
-        try:
-            if crawl_danawa_price(conn, ctype, name):
-                stored += 1
-        except Exception as e:
-            print(f"  [error] {e}")
-        time.sleep(max(0.0, delay))
-    conn.close()
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        for ctype, name in targets:
+            print(f"[price] {name}")
+            try:
+                if crawl_danawa_price(conn, ctype, name):
+                    stored += 1
+            except Exception as e:
+                print(f"  [error] {e}")
+            time.sleep(max(0.0, delay))
     print(f"\n[done] Price rows stored: {stored}/{len(targets)}")
 
 if __name__ == "__main__":

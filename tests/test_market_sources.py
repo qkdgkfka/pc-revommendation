@@ -1,18 +1,13 @@
-from backend_patch import patch_backend
 """Regression coverage for retailer SKU/price identity and honest availability."""
-import importlib.util
-import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from backend_patch import patch_backend, patch_saved_products
+import services as server
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-SPEC = importlib.util.spec_from_file_location('market_source_test_server', ROOT / 'server_fixed.py')
-server = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = server
-SPEC.loader.exec_module(server)
 
 
 def danawa_group(category='storage', rows=None):
@@ -124,11 +119,13 @@ class MarketplaceParserTests(unittest.TestCase):
         self.assertEqual(850, psu['watt'])
 
     def test_danawa_browse_url_uses_canonical_root_and_honest_bot_header(self):
+        from downloads import AllowedRedirects
         from pcbuilder import retail, runtime
+        from url_safety import retailer_url
         from urllib.request import Request
         self.assertTrue(retail.danawa_browse_url('파워서플라이', 1, 40).startswith('https://search.danawa.com/?'))
-        self.assertNotIn('Chrome/', runtime.DANAWA_HEADERS['User-Agent'])
-        handler = retail._MarketRedirectHandler()
+        self.assertNotIn('Chrome/', retail._HEADERS['danawa']['User-Agent'])
+        handler = AllowedRedirects(retailer_url)
         req = Request('https://search.danawa.com/dsearch.php?query=PSU')
         redirected = handler.redirect_request(req, None, 308, 'Permanent Redirect', {}, 'https://search.danawa.com/?query=PSU')
         self.assertEqual('https://search.danawa.com/?query=PSU', redirected.full_url)
@@ -142,7 +139,7 @@ class MarketplaceAvailabilityTests(unittest.TestCase):
         server.MARKET_SEARCH_CACHE.clear()
         self.persist = patch_backend(server, 'remember_products')
         self.persist.start()
-        empty_saved = patch_backend(server, 'saved_products', return_value=[])
+        empty_saved = patch_saved_products()
         empty_saved.start()
         self.addCleanup(empty_saved.stop)
 
@@ -153,7 +150,7 @@ class MarketplaceAvailabilityTests(unittest.TestCase):
 
     def test_filtering_rows_does_not_hide_upstream_next_page(self):
         with patch_backend(server, '_market_fetch_html', return_value=danawa_group()):
-            result = server._market_source_page('storage', 'Samsung 990 PRO 2TB', 1, 40, 'danawa')
+            result = server.market_source_page('storage', 'Samsung 990 PRO 2TB', 1, 40, 'danawa')
         self.assertTrue(result['has_more'])
         self.assertEqual('live', result['status'])
         self.assertEqual(1, len(result['items']))
@@ -162,7 +159,7 @@ class MarketplaceAvailabilityTests(unittest.TestCase):
     def test_modern_danawa_search_is_live_and_keeps_its_next_page(self):
         html = (ROOT / 'tests/fixtures/danawa_modern_search.html').read_text(encoding='utf-8')
         with patch_backend(server, '_market_fetch_html', return_value=html):
-            result = server._market_source_page('cpu', '', 1, 40, 'danawa')
+            result = server.market_source_page('cpu', '', 1, 40, 'danawa')
         self.assertEqual('live', result['status'])
         self.assertTrue(result['has_more'])
         self.assertEqual(2, len(result['items']))
@@ -187,7 +184,7 @@ class MarketplaceAvailabilityTests(unittest.TestCase):
         <span>1,793,000원</span></li></ul><nav aria-label="페이지 네비게이션">
         <button aria-label="페이지 4">4</button></nav>'''
         with patch_backend(server, '_market_fetch_html', return_value=html):
-            result = server._market_source_page('gpu', '4070', 3, 40, 'danawa')
+            result = server.market_source_page('gpu', '4070', 3, 40, 'danawa')
         self.assertEqual('empty', result['status'])
         self.assertEqual([], result['items'])
         self.assertTrue(result['has_more'])
@@ -202,7 +199,7 @@ class MarketplaceAvailabilityTests(unittest.TestCase):
                 <button aria-label="페이지 10">10</button>
                 <button{disabled} aria-label="다음 페이지 그룹">다음</button></nav>'''
                 with patch_backend(server, '_market_fetch_html', return_value=html):
-                    result = server._market_source_page('gpu', '4070', 10, 40, 'danawa', refresh=True)
+                    result = server.market_source_page('gpu', '4070', 10, 40, 'danawa', refresh=True)
                 self.assertEqual(expected, result['has_more'])
 
     def test_block_or_timeout_is_unavailable_and_never_a_verified_price(self):
@@ -226,7 +223,7 @@ class MarketplaceAvailabilityTests(unittest.TestCase):
 
     def test_compuzone_page_offset_does_not_skip_fixed_twenty_row_batch(self):
         with patch_backend(server, '_market_fetch_html', return_value=compuzone_row()) as fetch:
-            server._market_source_page('gpu', '', 2, 20, 'compuzone')
+            server.market_source_page('gpu', '', 2, 20, 'compuzone')
         self.assertIn('StartNum=20', fetch.call_args.args[0])
 
 

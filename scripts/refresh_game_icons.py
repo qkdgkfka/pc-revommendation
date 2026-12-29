@@ -7,12 +7,12 @@ import sys
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.request import Request, urlopen
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from downloads import download_source
 from game_catalog_additions import ADDITIONAL_GAMES
 STEAM={
     "dota2":570,
@@ -39,7 +39,7 @@ STEAM.update({game['id']: game['steam_app_id'] for game in ADDITIONAL_GAMES if g
 PAGES['league_of_legends'] = 'https://www.leagueoflegends.com/en-us/'
 APPLE={"genshin_impact":1517783697,"zenless_zone_zero":1606356401}
 def fetch(url):
-    with urlopen(Request(url,headers={"User-Agent":"Mozilla/5.0"}),timeout=25) as r:return r.read(8_000_001)
+    return download_source(url, timeout=25).data
 DIRECT={
 "league_of_legends":("https://www.leagueoflegends.com/en-us/","https://cmsassets.rgpub.io/sanity/images/dsfx7636/news/565197caf987af4e4da307df6e2b235a28714736-837x469.jpg?accountingTag=LoL?w=1200&h=630&fm=webp&fit=crop&crop=center","League of Legends"),
 "fortnite":("https://www.fortnite.com/","https://cdn2.unrealengine.com/links-admin-FNECO_42-10_Tailgate_Keyart_DiscoverTile_480x270-4bceb7c5.jpg","Fortnite Battle Royale"),

@@ -7,7 +7,7 @@ from test_empirical_fps import observation
 
 class LowFpsEvidenceTests(unittest.TestCase):
     def test_missing_low_is_not_zero_performance_in_recommendation_metrics(self):
-        from pcbuilder.pricing import value_metrics
+        from pcbuilder.plan_value import value_metrics
         metrics = value_metrics(180, 1000000, 144, None, 100)
         self.assertIsNone(metrics['low1_target_coverage'])
         self.assertIn('1% Low 자료 없음', metrics['capacity_label'])

@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+from backend_patch import patch_saved_products
 from pcbuilder import recommendation as rec
 from server_catalogs import CATALOGS
 
@@ -80,9 +81,9 @@ class PowerRequirementsTests(unittest.TestCase):
                              image_url=f'https://img.danuri.io/psu-{index}.jpg',
                              price_source='danawa_live', price_status='verified',
                              price_checked_at=datetime.now(timezone.utc).isoformat()))
-        with patch.object(rec.retail, 'market_products_response',
+        with patch.object(rec.product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': rows if kind == 'psu' else []}), \
-             patch.object(rec, 'saved_products', return_value=[]), \
+             patch_saved_products(), \
              patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
             found = rec.verified_recommendation_inventory()['psu']
         self.assertEqual(['Gold'], [p['id'] for p in found])

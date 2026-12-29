@@ -10,6 +10,8 @@ import re
 import copy
 import time
 from threading import RLock
+import market_catalog
+import product_import
 from market_catalog import saved_products
 from product_metadata import (
     canonical_name,
@@ -21,7 +23,8 @@ from product_metadata import (
     safe_float,
     safe_int,
 )
-from product_images import fetch_product_image, retailer_image_url, product_page_key
+from product_images import fetch_product_image, retailer_image_url
+from product_pages import product_page_key
 from component_compatibility import platform_compatibility
 from component_quality import component_quality, recognized_brand, quality_value_scores, is_nvme
 from power_requirements import gold_or_better, recommended_psu_watt
@@ -56,14 +59,30 @@ from server_catalogs import (
 from . import runtime as state
 from . import database
 from . import fps as fps_service
+from . import fps_model
+from . import games
+from . import performance_index
+from . import plan_value
 from . import pricing
-from . import retail
+from . import quote_rules
+from . import product_browser
 from . import utils
 from .cache import SingleFlight
-from .revisions import data_revision, fingerprint, freshness_ttl
+from .revisions import database_stamp, file_stamp, fingerprint, freshness_ttl
 
+TIER_RANK = {"low": 0, "mid": 1, "high": 2}
 _recommend_flight = SingleFlight(max_pending=64)
 _recommend_cache_lock = RLock()
+
+
+def _data_revision():
+    """Identify the data behind a recommendation.
+
+    The products that searches save are left out: the search for the parts of a
+    recommendation saves some itself, and an answer is kept for a minute only.
+    """
+    return (database_stamp(), state.DB_CACHE.get('_generation', 0), file_stamp(market_catalog.SNAPSHOT_PATH),
+            file_stamp(product_import.IMPORT_PATH), fps_service.data_revision())
 
 
 def _recommend_key(request):
@@ -74,13 +93,54 @@ def _recommend_key(request):
                     id(graphics_estimates.calibration_data), id(graphics_estimates.graphics_measurements),
                     id(graphics_estimates.feature_support), id(rendering_calibration.calibration_data))
     return (json.dumps(request.as_payload(include_market_prices=False), sort_keys=True, ensure_ascii=False),
-            data_revision(), fingerprint(CATALOGS), dependencies)
+            _data_revision(), fingerprint(CATALOGS), dependencies)
 
+
+def budget_allocations(total_budget: int, resolution: str, refresh: int, genre_class: str, tier: str) -> Dict[str, int]:
+    if resolution == "2160":
+        shares = {"gpu": 0.58, "cpu": 0.13, "ram": 0.08, "mb": 0.07, "psu": 0.08, "storage": 0.06}
+    elif resolution == "1440":
+        shares = {"gpu": 0.49, "cpu": 0.17, "ram": 0.09, "mb": 0.08, "psu": 0.08, "storage": 0.09}
+    else:
+        shares = {"gpu": 0.40, "cpu": 0.23, "ram": 0.10, "mb": 0.08, "psu": 0.08, "storage": 0.11}
+
+    if refresh >= 144 and resolution == "1080":
+        shares["cpu"] += 0.04
+        shares["gpu"] -= 0.02
+        shares["ram"] += 0.01
+
+    if genre_class == "sim":
+        shares["cpu"] += 0.03
+        shares["gpu"] -= 0.02
+    elif genre_class == "mmo":
+        shares["cpu"] += 0.02
+        shares["ram"] += 0.01
+    elif genre_class == "rpg":
+        shares["gpu"] += 0.01
+
+    if tier == "low":
+        shares["gpu"] -= 0.02
+        shares["storage"] += 0.02
+    elif tier == "high":
+        shares["gpu"] += 0.03
+        shares["storage"] -= 0.01
+
+    total = sum(max(0.01, v) for v in shares.values())
+    shares = {k: max(0.01, v) / total for k, v in shares.items()}
+    alloc = {k + "Budget": int(total_budget * v) for k, v in shares.items()}
+    gap = total_budget - sum(alloc.values())
+    alloc["gpuBudget"] += gap
+    return alloc
+
+def is_recommendable_gpu(part: Dict[str, Any]) -> bool:
+    """Apply exclusions to catalog, retailer and fallback paths alike."""
+    identity = " ".join(str(part.get(key) or "") for key in ("id", "performance_ref_id", "name", "product_name"))
+    return not re.search(r"rtx[\s_-]*30\d{2}", identity, re.I)
 
 def score_gpu(part: Dict[str, Any], budget: int, resolution: str, tier: str, game: str, refresh: int, genres: List[str], rng: random.Random) -> float:
-    price = max(1, fps_service.part_price(part, "gpu"))
-    perf = fps_service.gpu_base_perf(part, resolution)
-    genre_class, _ = pricing.game_profile(game)
+    price = max(1, pricing.part_price(part, "gpu"))
+    perf = performance_index.gpu_base_perf(part, resolution)
+    genre_class, _ = games.game_profile(game)
     target_price = budget * (0.40 if resolution == "1080" else 0.49 if resolution == "1440" else 0.58)
     price_fit = 1.0 - min(1.0, abs(price - target_price) / max(1.0, target_price))
     target_perf = gaming_gpu_target(resolution, refresh, tier)
@@ -90,8 +150,8 @@ def score_gpu(part: Dict[str, Any], budget: int, resolution: str, tier: str, gam
     res_bonus = 0.16 if resolution == "2160" and perf >= 50 else 0.08 if resolution == "1440" else 0.04
     refresh_bonus = 0.08 if refresh >= 144 and resolution == "1080" else 0.03 if refresh >= 120 else 0.0
     tier_match = 0.08 if part.get("tier") == tier else 0.0
-    db_bonus = 0.08 if fps_service.db_lookup_benchmarks(part, game) else 0.0
-    value_bonus = retail.clamp((perf / max(1.0, price / 100000.0)) / 4.0, 0.0, 0.18)
+    db_bonus = 0.08 if fps_model.db_lookup_benchmarks(part, game) else 0.0
+    value_bonus = utils.clamp((perf / max(1.0, price / 100000.0)) / 4.0, 0.0, 0.18)
     if genre_class == "fps" and resolution == "1080":
         value_bonus += 0.03
     if genre_class == "sim":
@@ -99,9 +159,9 @@ def score_gpu(part: Dict[str, Any], budget: int, resolution: str, tier: str, gam
     return (0.23 * price_fit + 0.53 * perf_fit + res_bonus + refresh_bonus + tier_match + db_bonus + value_bonus + gpu_preference(part))
 
 def score_cpu(part: Dict[str, Any], budget: int, resolution: str, refresh: int, tier: str, game: str, rng: random.Random) -> float:
-    price = max(1, fps_service.part_price(part, "cpu"))
+    price = max(1, pricing.part_price(part, "cpu"))
     perf = safe_float(part.get("perf"), 0.0)
-    game_class, _ = pricing.game_profile(game)
+    game_class, _ = games.game_profile(game)
     target = {"low": 58, "mid": 68, "high": 76}[tier]
     if resolution == "1080" and refresh >= 144 and game_class in {"fps", "mmo", "sim"}:
         target += 8
@@ -114,7 +174,7 @@ def score_cpu(part: Dict[str, Any], budget: int, resolution: str, refresh: int, 
     return 0.48 * price_fit + 0.52 * perf_fit + 0.05 * cpu_preference(part, "game")
 
 def score_ram(part: Dict[str, Any], budget: int, resolution: str, tier: str, game: str, rng: random.Random) -> float:
-    price = max(1, fps_service.part_price(part, "ram"))
+    price = max(1, pricing.part_price(part, "ram"))
     gb = safe_float(part.get("gb"), 0.0)
     if not budget:
         return performance_fit(gb, 32)
@@ -126,7 +186,7 @@ def score_ram(part: Dict[str, Any], budget: int, resolution: str, tier: str, gam
 
 
 def score_storage(part: Dict[str, Any], budget: int, resolution: str, tier: str, rng: random.Random) -> float:
-    price = max(1, fps_service.part_price(part, "storage"))
+    price = max(1, pricing.part_price(part, "storage"))
     target_price = budget * (0.12 if tier == "low" else 0.11 if tier == "mid" else 0.10)
     price_fit = 1.0 - min(1.0, abs(price - target_price) / max(1.0, target_price))
     capacity = safe_float(part.get("capacity"), 0.0)
@@ -143,7 +203,7 @@ def filter_compatible_ram(mb_pool: List[Dict[str, Any]], ram_pool: List[Dict[str
     return out
 
 def tier_rank(value: Any) -> int:
-    return state.TIER_RANK.get(normalize_text(value), 1)
+    return TIER_RANK.get(normalize_text(value), 1)
 
 def part_tags(part: Dict[str, Any]) -> set:
     return {normalize_text(x) for x in (part.get("tags") or [])}
@@ -161,7 +221,7 @@ def is_desktop_mb(part: Dict[str, Any]) -> bool:
 def cached_part_price(part: Dict[str, Any], part_type: str, cache: Dict[Tuple[str, str], int]) -> int:
     key = (normalize_text(part_type), str(part.get("id") or canonical_name(part.get("name"))))
     if key not in cache:
-        cache[key] = fps_service.part_price(part, part_type)
+        cache[key] = pricing.part_price(part, part_type)
     return cache[key]
 
 def tier_budget_for_user(budget: int, tier: str, budget_min: int = 0) -> int:
@@ -178,10 +238,10 @@ def build_power_score(parts: Dict[str, Dict[str, Any]], resolution: str) -> floa
     cpu = parts.get("cpu") or {}
     ram = parts.get("ram") or {}
     storage = parts.get("storage") or {}
-    gpu_score = retail.clamp(fps_service.gpu_base_perf(gpu, resolution) / 100.0, 0.0, 1.12) * 100.0
-    cpu_score = retail.clamp(safe_float(cpu.get("perf"), 0.0) / 100.0, 0.0, 1.08) * 100.0
-    ram_score = retail.clamp(safe_float(ram.get("gb"), 16.0) / 64.0, 0.0, 1.0) * 100.0
-    storage_score = retail.clamp(safe_float(storage.get("capacity"), 1000.0) / 2000.0, 0.0, 1.0) * 100.0
+    gpu_score = utils.clamp(performance_index.gpu_base_perf(gpu, resolution) / 100.0, 0.0, 1.12) * 100.0
+    cpu_score = utils.clamp(safe_float(cpu.get("perf"), 0.0) / 100.0, 0.0, 1.08) * 100.0
+    ram_score = utils.clamp(safe_float(ram.get("gb"), 16.0) / 64.0, 0.0, 1.0) * 100.0
+    storage_score = utils.clamp(safe_float(storage.get("capacity"), 1000.0) / 2000.0, 0.0, 1.0) * 100.0
     gpu_weight, cpu_weight = gaming_power_weights(resolution)
     return round(gpu_weight * gpu_score + cpu_weight * cpu_score + 0.08 * ram_score + 0.04 * storage_score, 3)
 
@@ -216,7 +276,7 @@ def verified_recommendation_inventory() -> Dict[str, List[Dict[str, Any]]]:
         "psu": ("watt",), "storage": ("capacity",),
     }
     def candidates(kind):
-        response = retail.market_products_response(kind, source="all", limit=40)
+        response = product_browser.market_products_response(kind, source="all", limit=40)
         rows = {product_page_key(row.get("url")): dict(row) for row in saved_products(kind)}
         rows.update({product_page_key(row.get("url")): dict(row) for row in response["items"]})
         groups = {}
@@ -224,13 +284,13 @@ def verified_recommendation_inventory() -> Dict[str, List[Dict[str, Any]]]:
                 -gpu_preference(r) if kind == "gpu" else -component_quality(r, kind) if kind in {"ram", "storage"} else 0,
                 safe_int(r.get("price"), 0))):
             name = row.get("product_name") or row.get("name") or ""
-            if not (database.verified_price_info(row) and retail.retail_quote_valid(kind, name, row)
+            if not (quote_rules.verified_price_info(row) and quote_rules.retail_quote_valid(kind, name, row)
                     and all(row.get(field) for field in required[kind])
                     and retailer_image_url(row.get("image_url"))):
                 continue
             if kind == "cpu" and not cpu_allowed(row):
                 continue
-            if kind == "gpu" and not pricing.is_recommendable_gpu(row):
+            if kind == "gpu" and not is_recommendable_gpu(row):
                 continue
             if kind == "psu" and not gold_or_better(row):
                 continue
@@ -308,7 +368,7 @@ def tier_component_pools(
     source = {"cpu": CPU_CATALOG, "gpu": GPU_CATALOG, "ram": RAM_CATALOG,
               "mb": MB_CATALOG, "psu": PSU_CATALOG, "storage": STORAGE_CATALOG} if inventory is None else inventory
     cpu_pool = [p for p in source.get("cpu", []) if is_desktop_cpu(p) and cpu_allowed(p)]
-    gpu_pool = [p for p in source.get("gpu", []) if pricing.is_recommendable_gpu(p)]
+    gpu_pool = [p for p in source.get("gpu", []) if is_recommendable_gpu(p)]
     ram_pool = list(source.get("ram", []))
     mb_pool = [p for p in source.get("mb", []) if is_desktop_mb(p)]
     psu_pool = list(source.get("psu", []))
@@ -393,7 +453,7 @@ def rank_parts_for_tier(
     # Keep affordable and fast endpoints in the search: price-fit ranking alone
     # can discard every CPU/GPU needed to form a monotone three-tier sequence.
     if parts and part_type in {"cpu", "gpu"} and limit >= 3:
-        performance = (lambda p: fps_service.gpu_base_perf(p, resolution)) if part_type == "gpu" else (lambda p: safe_float(p.get("perf"), 0.0))
+        performance = (lambda p: performance_index.gpu_base_perf(p, resolution)) if part_type == "gpu" else (lambda p: safe_float(p.get("perf"), 0.0))
         anchors = [
             min(parts, key=lambda p: (cached_part_price(p, part_type, price_cache), part_cache_key(p))),
             max(parts, key=lambda p: (performance(p), -cached_part_price(p, part_type, price_cache))),
@@ -417,7 +477,7 @@ def mb_candidates_for(cpu: Dict[str, Any], ram: Dict[str, Any], mb_pool: List[Di
     def mb_score(mb: Dict[str, Any]) -> float:
         price = cached_part_price(mb, "mb", price_cache)
         price_fit = 1.0 - min(1.0, abs(price - target_price) / max(1.0, target_price))
-        tier_fit = 1.0 - min(1.0, abs(tier_rank(mb.get("tier")) - state.TIER_RANK[tier]) / 2.0)
+        tier_fit = 1.0 - min(1.0, abs(tier_rank(mb.get("tier")) - TIER_RANK[tier]) / 2.0)
         return 0.72 * price_fit + 0.28 * tier_fit
     best = max(compatible, key=mb_score)
     cheap = min(compatible, key=lambda p: cached_part_price(p, "mb", price_cache))
@@ -439,7 +499,7 @@ def psu_candidates_for(cpu: Dict[str, Any], gpu: Dict[str, Any], psu_pool: List[
         headroom = max(0.0, watt - need)
         price_fit = 1.0 - min(1.0, abs(price - target_price) / max(1.0, target_price))
         headroom_fit = 1.0 - min(1.0, abs(headroom - 120.0) / 420.0)
-        tier_fit = 1.0 - min(1.0, abs(tier_rank(psu.get("tier")) - state.TIER_RANK[tier]) / 2.0)
+        tier_fit = 1.0 - min(1.0, abs(tier_rank(psu.get("tier")) - TIER_RANK[tier]) / 2.0)
         return 0.48 * price_fit + 0.34 * headroom_fit + 0.18 * tier_fit
     best = max(compatible, key=psu_score)
     cheap = min(compatible, key=lambda p: cached_part_price(p, "psu", price_cache))
@@ -458,7 +518,7 @@ def storage_candidates_for(storage_pool: List[Dict[str, Any]], tier: str, tier_b
         if tier == "high" and capacity >= 2000:
             cap_fit = 1.0
         price_fit = 1.0 - min(1.0, abs(price - target_price) / max(1.0, target_price))
-        tier_fit = 1.0 - min(1.0, abs(tier_rank(storage.get("tier")) - state.TIER_RANK[tier]) / 2.0)
+        tier_fit = 1.0 - min(1.0, abs(tier_rank(storage.get("tier")) - TIER_RANK[tier]) / 2.0)
         return 0.45 * price_fit + 0.40 * cap_fit + 0.15 * tier_fit + storage_preference(storage)
     # Preserve a cheap fallback and an NVMe option if available.
     ranked=sorted(storage_pool, key=lambda p: (-storage_score(p), cached_part_price(p, "storage", price_cache)))[:3]
@@ -524,7 +584,7 @@ class RecommendationRequest:
             genres=tuple(utils.genres_normalize(data.get("genres") or data.get("genre"))),
             gpu_pref=utils.vendor_normalize(data.get("gpu_pref", "ANY")),
             gpu_brands=tuple(normalize_gpu_maker_prefs(data.get("gpu_brands") or data.get("gpu_makers") or data.get("gpu_brand_prefs"))),
-            game=fps_service.normalized_game_key(data.get("game") or "cyberpunk2077"),
+            game=games.normalized_game_key(data.get("game") or "cyberpunk2077"),
             mode="work" if mode == "work" else "game",
             work_profile=normalize_work_profile(data.get("work_profile") or data.get("work") or data.get("work_type")),
             gpu_market_prices=data.get("gpu_market_prices") if isinstance(data.get("gpu_market_prices"), dict) else None,
@@ -578,15 +638,15 @@ def work_component_norms(
     ram: Dict[str, Any],
     storage: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, float]:
-    gpu_norm = retail.clamp(max(
+    gpu_norm = utils.clamp(max(
         safe_float(gpu.get("perf_1080"), 0.0),
         safe_float(gpu.get("perf_1440"), 0.0) * 1.25,
         safe_float(gpu.get("perf_2160"), 0.0) * 1.6,
     ) / 100.0, 0.0, 1.0)
-    cpu_norm = retail.clamp(safe_float(cpu.get("perf"), 0.0) / 100.0, 0.0, 1.0)
-    ram_norm = retail.clamp(safe_float(ram.get("gb"), 16.0) / 64.0, 0.0, 1.0)
+    cpu_norm = utils.clamp(safe_float(cpu.get("perf"), 0.0) / 100.0, 0.0, 1.0)
+    ram_norm = utils.clamp(safe_float(ram.get("gb"), 16.0) / 64.0, 0.0, 1.0)
     storage_tb = safe_float((storage or {}).get("capacity"), 1000.0) / 1000.0
-    storage_norm = retail.clamp(storage_tb / 2.0, 0.0, 1.0)
+    storage_norm = utils.clamp(storage_tb / 2.0, 0.0, 1.0)
     return {"gpu": gpu_norm, "cpu": cpu_norm, "ram": ram_norm, "storage": storage_norm}
 
 def score_work_profile(
@@ -621,7 +681,7 @@ def score_work_profile(
         penalty += 8.0 if ram_gb >= req_ram * 0.5 else 16.0
     if req_storage and storage_tb < req_storage:
         penalty += 4.0
-    return int(round(retail.clamp(score - penalty, 0.0, 100.0)))
+    return int(round(utils.clamp(score - penalty, 0.0, 100.0)))
 
 def estimate_work_scores(
     gpu: Dict[str, Any],
@@ -667,7 +727,7 @@ def make_plan_from_raw_parts(
     work_profile = request.work_profile
     gpu_pref = request.gpu_pref
     gpu_maker_prefs = list(request.gpu_brands)
-    game_class, _ = pricing.game_profile(game)
+    game_class, _ = games.game_profile(game)
 
     cpu = raw_parts["cpu"]
     gpu = raw_parts["gpu"]
@@ -675,7 +735,7 @@ def make_plan_from_raw_parts(
     mb = raw_parts["mb"]
     psu = raw_parts["psu"]
     storage = raw_parts["storage"]
-    fps = dict(fps_bundle) if fps_bundle is not None else fps_service.estimate_fps_bundle(gpu, cpu, ram, game, resolution, refresh, tier, genres)
+    fps = dict(fps_bundle) if fps_bundle is not None else fps_service.estimate_fps_bundle(gpu, cpu, ram, game, resolution, refresh, genres)
     high_avg = safe_float(fps.get("fps_by_option", {}).get("high"), 0.0)
     high_low1 = fps.get("low1_by_option", {}).get("high")
 
@@ -701,7 +761,7 @@ def make_plan_from_raw_parts(
     if state.DB_CACHE.get("loaded"):
         why.append("SQLite 벤치마크/가격 데이터 우선 사용")
 
-    overall = round(retail.clamp(score / 2.0, 0.0, 1.0), 4)
+    overall = round(utils.clamp(score / 2.0, 0.0, 1.0), 4)
     plan = {
         "tier": tier,
         "mode": mode,
@@ -723,9 +783,9 @@ def make_plan_from_raw_parts(
         },
         "predictions": {
             "tier": {"label": tier, "confidence": overall},
-            "cpu": {"id": cpu.get("id"), "label": cpu.get("name"), "confidence": round(retail.clamp(safe_float(cpu.get("perf"), 0.0) / 100.0, 0.0, 1.0), 4), "pred_price": fps_service.part_price(cpu, "cpu")},
-            "gpu": {"id": gpu.get("id"), "label": gpu.get("name"), "confidence": round(retail.clamp(fps_service.gpu_base_perf(gpu, resolution) / 100.0, 0.0, 1.0), 4), "pred_price": fps_service.part_price(gpu, "gpu")},
-            "ram": {"id": ram.get("id"), "label": ram.get("name"), "confidence": round(retail.clamp(safe_float(ram.get("gb"), 0.0) / 64.0, 0.0, 1.0), 4)},
+            "cpu": {"id": cpu.get("id"), "label": cpu.get("name"), "confidence": round(utils.clamp(safe_float(cpu.get("perf"), 0.0) / 100.0, 0.0, 1.0), 4), "pred_price": pricing.part_price(cpu, "cpu")},
+            "gpu": {"id": gpu.get("id"), "label": gpu.get("name"), "confidence": round(utils.clamp(performance_index.gpu_base_perf(gpu, resolution) / 100.0, 0.0, 1.0), 4), "pred_price": pricing.part_price(gpu, "gpu")},
+            "ram": {"id": ram.get("id"), "label": ram.get("name"), "confidence": round(utils.clamp(safe_float(ram.get("gb"), 0.0) / 64.0, 0.0, 1.0), 4)},
             "budget_fit": round(budget_fit, 4),
             "overall_score": overall,
         },
@@ -756,10 +816,10 @@ def make_plan_from_raw_parts(
             "candidate_score": round(score, 4),
             "recommended_psu_watt": recommended_psu_watt(cpu, gpu),
             "ordering_metrics": {
-                "gpu": fps_service.gpu_base_perf(gpu, resolution),
-                "gpu_1080": fps_service.gpu_base_perf(gpu, "1080"),
-                "gpu_1440": fps_service.gpu_base_perf(gpu, "1440"),
-                "gpu_2160": fps_service.gpu_base_perf(gpu, "2160"),
+                "gpu": performance_index.gpu_base_perf(gpu, resolution),
+                "gpu_1080": performance_index.gpu_base_perf(gpu, "1080"),
+                "gpu_1440": performance_index.gpu_base_perf(gpu, "1440"),
+                "gpu_2160": performance_index.gpu_base_perf(gpu, "2160"),
                 "cpu": safe_float(cpu.get("perf"), 0.0),
                 "ram": safe_float(ram.get("gb"), 0.0),
                 "storage": safe_float(storage.get("capacity"), 0.0),
@@ -770,7 +830,7 @@ def make_plan_from_raw_parts(
             },
         },
     }
-    pricing.recompute_plan_total(plan)
+    plan_value.recompute_plan_total(plan)
     return plan
 
 def part_cache_key(part: Dict[str, Any]) -> str:
@@ -810,13 +870,13 @@ class CandidateEvaluationCache:
             if not sufficient(self.shared_fps.get(key)):
                 self.shared_fps[key] = fps_service.estimate_fps_bundle(
                     gpu, cpu, ram, self.request.game, self.request.resolution,
-                    self.request.refresh, "mid", list(self.request.genres),
+                    self.request.refresh, list(self.request.genres),
                     high_only=not complete,
                 )
             bundle = dict(self.shared_fps[key])
-            target = fps_service.target_fps_for_game(self.tier, self.request.refresh, self.request.game)
-            target_low1 = target * pricing.low1_ratio_for_genres(list(self.request.genres) or [pricing.game_profile(self.request.game)[0]])
-            metrics = pricing.value_metrics(bundle["high_setting_avg_fps"], safe_float(gpu.get("price"), 0), target, bundle["high_setting_low1_fps"], target_low1)
+            target = games.target_fps_for_game(self.request.refresh, self.request.game)
+            target_low1 = target * games.low1_ratio_for_genres(list(self.request.genres) or [games.game_profile(self.request.game)[0]])
+            metrics = plan_value.value_metrics(bundle["high_setting_avg_fps"], safe_float(gpu.get("price"), 0), target, bundle["high_setting_low1_fps"], target_low1)
             for field in ("target_fps", "target_low1_fps", "target_coverage", "low1_target_coverage", "capacity_label"):
                 bundle[field] = metrics[field]
             self.fps_by_parts[key] = bundle
@@ -890,6 +950,11 @@ def retain_game_candidates(ranked, pool, kind, evaluate, target_fps, target_low1
 def build_tier_candidates(user: Any, tier: str, rng: random.Random, limit: int = 36,
                           shared_fps: Optional[Dict[Tuple[str, str, str], Dict[str, Any]]] = None,
                           inventory: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> List[Dict[str, Any]]:
+    with fps_service.estimate_batch():
+        return _build_tier_candidates(user, tier, rng, limit, shared_fps, inventory)
+
+
+def _build_tier_candidates(user, tier, rng, limit, shared_fps, inventory):
     request = RecommendationRequest.from_payload(user)
     resolution = request.resolution
     refresh = request.refresh
@@ -898,10 +963,10 @@ def build_tier_candidates(user: Any, tier: str, rng: random.Random, limit: int =
     mode = request.mode
     gpu_pref = request.gpu_pref
     gpu_maker_prefs = list(request.gpu_brands)
-    game_class, _ = pricing.game_profile(game)
+    game_class, _ = games.game_profile(game)
 
     tier_budget = request.tier_budget(tier)
-    alloc = pricing.budget_allocations(tier_budget, resolution, refresh, game_class, tier)
+    alloc = budget_allocations(tier_budget, resolution, refresh, game_class, tier)
     price_cache: Dict[Tuple[str, str], int] = {}
 
     cpu_pool, gpu_pool, ram_pool, mb_pool, psu_pool, storage_pool = tier_component_pools(
@@ -915,19 +980,19 @@ def build_tier_candidates(user: Any, tier: str, rng: random.Random, limit: int =
             market_gpu_prices[str(part.get("id"))]
             for part in gpu_pool
             if str(part.get("id")) in market_gpu_prices
-            and pricing.is_recommendable_gpu(market_gpu_prices[str(part.get("id"))])
+            and is_recommendable_gpu(market_gpu_prices[str(part.get("id"))])
         ]
         if not priced_gpu_pool:
             priced_gpu_pool = [
                 part for part in market_gpu_prices.values()
-                if pricing.is_recommendable_gpu(part)
+                if is_recommendable_gpu(part)
                 and (gpu_pref == "ANY" or normalize_text(part.get("vendor")) == normalize_text(gpu_pref))
             ]
         gpu_pool = priced_gpu_pool
         # Verified inventory is preferred, but unverified reference prices must
         # not hide all compatible recommendations during a retailer outage.
         if not gpu_pool:
-            gpu_pool = [p for p in GPU_CATALOG if pricing.is_recommendable_gpu(p)
+            gpu_pool = [p for p in GPU_CATALOG if is_recommendable_gpu(p)
                         and (gpu_pref == "ANY" or normalize_text(p.get("vendor")) == normalize_text(gpu_pref))]
     mb_pool = filter_compatible_mb(cpu_pool, mb_pool)
     ram_pool = filter_compatible_ram(mb_pool, ram_pool)
@@ -966,13 +1031,13 @@ def build_tier_candidates(user: Any, tier: str, rng: random.Random, limit: int =
     best_by_pair = {}
     def candidate_rank(item):
         return (-item[0], item[2], tuple(part_cache_key(item[1][k]) for k in ("gpu", "cpu", "ram", "storage", "mb", "psu")))
-    target_fps = fps_service.target_fps_for_game(tier, refresh, game)
-    target_low1 = target_fps * pricing.low1_ratio_for_genres(genres or [game_class])
+    target_fps = games.target_fps_for_game(refresh, game)
+    target_low1 = target_fps * games.low1_ratio_for_genres(genres or [game_class])
     max_total = request.search_ceiling
 
     if mode == 'game':
         reference_cpu = max(cpu_pool, key=lambda p: safe_float(p.get('perf'), 0))
-        reference_gpu = max(gpu_pool, key=lambda p: fps_service.gpu_base_perf(p, resolution))
+        reference_gpu = max(gpu_pool, key=lambda p: performance_index.gpu_base_perf(p, resolution))
         reference_ram = min(ram_ranked, key=lambda p: abs(safe_float(p.get('gb'), 16) - 32))
         def component_ceiling(kind):
             minimum = min(cached_part_price(p, kind, price_cache) for p in pools[kind])
@@ -1029,7 +1094,7 @@ def build_tier_candidates(user: Any, tier: str, rng: random.Random, limit: int =
                                 score += 0.3 * build_preference(raw_parts, mode)
                             else:
                                 score = gaming_objective(
-                                    gpu_perf=fps_service.gpu_base_perf(gpu, resolution),
+                                    gpu_perf=performance_index.gpu_base_perf(gpu, resolution),
                                     gpu_target=gaming_gpu_target(resolution, refresh, tier),
                                     fps_ratio=fps_ratio,
                                     low1_ratio=(low1_avg / max(1.0, target_low1)
@@ -1085,7 +1150,7 @@ def plan_ordering_metrics(plan: Dict[str, Any]) -> Dict[str, float]:
     parts = plan.get("parts") or {}
     fps = plan.get("fps") or {}
     return {
-        "gpu": safe_float((parts.get("gpu") or {}).get("performance_index"), fps_service.gpu_base_perf(parts.get("gpu") or {}, "1080")),
+        "gpu": safe_float((parts.get("gpu") or {}).get("performance_index"), performance_index.gpu_base_perf(parts.get("gpu") or {}, "1080")),
         "gpu_1080": safe_float((parts.get("gpu") or {}).get("perf_1080"), 0.0),
         "gpu_1440": safe_float((parts.get("gpu") or {}).get("perf_1440"), 0.0),
         "gpu_2160": safe_float((parts.get("gpu") or {}).get("perf_2160"), 0.0),
@@ -1203,7 +1268,7 @@ def complete_recommendation_tiers(results, candidate_sets, request):
                                     "summary": f"{label} 대비 {detail}"}
         else:
             plan.pop("tier_upgrade", None)
-        pricing.recompute_plan_total(plan)
+        plan_value.recompute_plan_total(plan)
         completed[tier] = plan
         previous = plan
     return completed
@@ -1274,8 +1339,6 @@ def _recommend_uncached(request, cache_key):
     final_key = _recommend_key(request)
     if final_key == cache_key:
         with _recommend_cache_lock:
-            if len(state.RECOMMENDATION_CACHE) >= 32:
-                state.RECOMMENDATION_CACHE.pop(next(iter(state.RECOMMENDATION_CACHE)))
             state.RECOMMENDATION_CACHE[cache_key] = (
                 time.monotonic(), copy.deepcopy(payload), freshness_ttl(payload, maximum=60))
     return payload

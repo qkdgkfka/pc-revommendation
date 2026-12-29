@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pcbuilder import fps, database, recommendation
+from pcbuilder import database, fps, games, recommendation
 from server_catalogs import GAME_OPTIONS, GAME_FPS_PROFILES
 from game_catalog_extended import EXTENDED_GAMES, EXTENDED_FPS_PROFILES
 from scripts.sync_game_options import frontend_game_options
@@ -41,7 +41,7 @@ class ExpandedGameCatalogTests(unittest.TestCase):
                 continue
             with self.subTest(game=game['id']):
                 self.assertIn(game['category'], {'fps', 'aaa', 'openworld', 'game'})
-                self.assertEqual(game['id'], fps.normalized_game_key(game['label']))
+                self.assertEqual(game['id'], games.normalized_game_key(game['label']))
                 profile = GAME_FPS_PROFILES[game['id']]
                 self.assertEqual({'1080', '1440', '2160'}, set(profile['scale']))
                 self.assertTrue(all(value > 0 for value in profile['scale'].values()))
@@ -61,7 +61,7 @@ class ExpandedGameCatalogTests(unittest.TestCase):
                 self.assertEqual({'scale', 'cpu_weight', 'cpu_cap', 'low1', 'ram_hungry', 'model_basis'},
                                  set(EXTENDED_FPS_PROFILES[game['id']]))
                 for alias in game['aliases']:
-                    self.assertEqual(game['id'], fps.normalized_game_key(alias))
+                    self.assertEqual(game['id'], games.normalized_game_key(alias))
 
     def test_frontend_sync_preserves_optional_search_and_artwork_metadata(self):
         legacy = dict(id='legacy', label='Legacy', group='일반 게임', category='game', genre='sim')
@@ -76,7 +76,7 @@ class ExpandedGameCatalogTests(unittest.TestCase):
                           ('킹덤컴2', 'kingdom_come_deliverance2'), ('Monster Hunter Wilds', 'monster_hunter_wilds'),
                           ('GTA V', 'gta5_legacy'), ('Shadow of the Tomb Raider', 'shadow_of_tomb_raider')]:
             with self.subTest(name=name):
-                self.assertEqual(key, fps.normalized_game_key(name))
+                self.assertEqual(key, games.normalized_game_key(name))
                 self.assertEqual(key, recommendation.RecommendationRequest.from_payload({'game': name}).game)
 
     def test_new_games_have_finite_option_fps_at_each_resolution(self):

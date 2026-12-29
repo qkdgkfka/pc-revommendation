@@ -1,7 +1,8 @@
 // Browser plugin not available; Playwright checks the real shared FPS API.
-import { chromium, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { launchBrowser, screenshotPath } from "./browser-support.mjs";
 const origin = process.env.FRONTEND_URL || "http://127.0.0.1:4000";
-const browser = await chromium.launch({ headless: true, channel: "chrome" });
+const browser = await launchBrowser();
 try {
   for (const viewport of [
     { width: 1440, height: 1100 },
@@ -104,7 +105,7 @@ try {
     await expect(rtPanel.locator(".fpr-mode-values")).toContainText("44.9");
     await expect(rtPanel.locator(".fpr-mode-values")).toContainText("37.3");
     await expect(rtPanel).toContainText("세부 강도는 원문에 적혀 있지 않아요");
-    await rtPanel.screenshot({ path: `/tmp/site2-rt-${viewport.width}.png` });
+    await rtPanel.screenshot({ path: screenshotPath(`rt-${viewport.width}`) });
     await rtPanel.getByRole("button", { name: "RT 끔", exact: true }).click();
     await expect(rtPanel.locator(".fpr-mode-values")).toContainText("105.9");
     for (const component of ["CPU", "GPU"]) {
@@ -123,7 +124,7 @@ try {
       );
       await expect(content).toContainText("사용률");
       await page.locator(".fpr-bottleneck").screenshot({
-        path: `/tmp/site2-help-${component}-${viewport.width}.png`,
+        path: screenshotPath(`help-${component}-${viewport.width}`),
       });
       await help.click();
       await expect(content).toBeHidden();
@@ -266,7 +267,7 @@ try {
     ).toBe(true);
     await page.locator(".fpr-heading").scrollIntoViewIfNeeded();
     await page.screenshot({
-      path: `/tmp/site2-fps-calculator-${viewport.width}.png`,
+      path: screenshotPath(`fps-calculator-${viewport.width}`),
       fullPage: viewport.width > 720,
     });
     await game.fill("CS2");

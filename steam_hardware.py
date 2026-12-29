@@ -4,7 +4,9 @@ from html import unescape
 import json
 from pathlib import Path
 import re
-from urllib.request import Request, urlopen
+
+from atomic_files import write_atomically
+from downloads import download_source
 
 SOURCE_URL = "https://store.steampowered.com/hwsurvey/videocard/"
 SNAPSHOT_PATH = Path(__file__).resolve().parent / "data" / "steam_gpu_usage.json"
@@ -71,9 +73,6 @@ def steam_survey_metadata():
 
 if __name__ == "__main__":
     # Deliberately manual: recommendation requests never wait for Steam.
-    request = Request(SOURCE_URL, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen(request, timeout=10) as response:
-        snapshot = parse_steam_survey(response.read().decode("utf-8"))
-    SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SNAPSHOT_PATH.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+    snapshot = parse_steam_survey(download_source(SOURCE_URL, timeout=10).data.decode("utf-8"))
+    write_atomically(SNAPSHOT_PATH, json.dumps(snapshot, ensure_ascii=False, indent=2))
     print(f"Saved {len(snapshot['cards'])} desktop GPU usage rows ({snapshot['survey_month']})")

@@ -1,4 +1,5 @@
 """Refresh reviewed SR/FG pairs independently of the native benchmark database."""
+import argparse
 import hashlib
 import json
 import re
@@ -6,12 +7,14 @@ import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from atomic_files import write_atomically
+from downloads import download_source
+
 CB = "https://www.computerbase.de/artikel/grafikkarten/amd-fsr-nvidia-dlss-frame-generation-vergleich.86978/"
 CB5090 = "https://www.computerbase.de/artikel/grafikkarten/nvidia-geforce-rtx-5090-test.91081/seite-8"
 CB5060 = "https://www.computerbase.de/artikel/grafikkarten/nvidia-geforce-rtx-5060-test.92811/seite-6"
@@ -128,7 +131,6 @@ def amd_support(raw):
 
 
 def main(argv=None):
-    import argparse
     from rendering_calibration import CALIBRATION_PATH, snapshot_quality_pairs
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cached-dir", type=Path)
@@ -140,8 +142,7 @@ def main(argv=None):
         if args.cached_dir:
             raw = (args.cached_dir / (name + ".html")).read_bytes()
         else:
-            with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as response:
-                raw = response.read()
+            raw = download_source(url).data
         sources.append({"url": url, "html_sha256": hashlib.sha256(raw).hexdigest()})
         return raw
 
@@ -155,10 +156,7 @@ def main(argv=None):
     upscale.extend(snapshot_quality_pairs(snapshot))
     data = dict(schema_version=1, collected_at=datetime.now(timezone.utc).isoformat(), sources=sources,
                 fg_calibration=dlss4 + doom + fg, upscale_calibration=upscale, fsr_support=support)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = args.output.with_suffix(".tmp")
-    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
-    temporary.replace(args.output)
+    write_atomically(args.output, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({"output": str(args.output), "fg_pairs": len(data["fg_calibration"]),
                       "upscale_pairs": len(upscale), "fsr_games": sum(row["fsr"] for row in support.values())}))
 

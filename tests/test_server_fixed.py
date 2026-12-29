@@ -1,15 +1,8 @@
-import importlib.util
-import sys
 import unittest
-from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "server_fixed.py"
-SPEC = importlib.util.spec_from_file_location("pc_builder_server", MODULE_PATH)
-server = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = server
-SPEC.loader.exec_module(server)
+from pcbuilder import database
+from server_catalogs import CASE_CATALOG
+import services as server
 
 
 def catalog_part(part_type, part_id):
@@ -19,7 +12,7 @@ def catalog_part(part_type, part_id):
 class FpsEstimatorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        server.load_db_cache()
+        database.load_db_cache()
         cls.gpu = catalog_part("gpu", "gpu_rtx5070")
         cls.cpu = catalog_part("cpu", "cpu_r5_7600")
         cls.ram = catalog_part("ram", "ram_32_ddr5")
@@ -27,7 +20,7 @@ class FpsEstimatorTests(unittest.TestCase):
     def test_reference_game_benchmark_is_used_for_rtx_5070(self):
         fps = server.estimate_fps_bundle(
             self.gpu, self.cpu, self.ram,
-            "cyberpunk2077", "1440", 60, "mid", ["rpg"],
+            "cyberpunk2077", "1440", 60, ["rpg"],
         )
         self.assertEqual("benchmark_calibrated", fps["fps_source"])
         self.assertGreater(fps["fps_by_option"]["high"], 0)
@@ -40,7 +33,7 @@ class FpsEstimatorTests(unittest.TestCase):
     def test_frame_capped_game_uses_effective_target(self):
         fps = server.estimate_fps_bundle(
             self.gpu, self.cpu, self.ram,
-            "elden_ring", "1440", 144, "mid", ["rpg"],
+            "elden_ring", "1440", 144, ["rpg"],
         )
         self.assertEqual(60.0, fps["frame_cap"])
         self.assertEqual(60.0, fps["fps_by_option"]["high"])
@@ -66,7 +59,7 @@ class FpsEstimatorTests(unittest.TestCase):
         })
         self.assertEqual("gpu_rtx5070", response["input"]["gpu"])
         self.assertEqual("benchmark_calibrated", response["fps"]["fps_source"])
-        expected = server.estimate_fps_bundle(self.gpu, self.cpu, self.ram, "cyberpunk2077", "1440", 60, "mid", ["rpg"])
+        expected = server.estimate_fps_bundle(self.gpu, self.cpu, self.ram, "cyberpunk2077", "1440", 60, ["rpg"])
         self.assertEqual(expected["fps_by_option"], response["fps"]["fps_by_option"])
 
 
@@ -93,7 +86,7 @@ class PlanTotalTests(unittest.TestCase):
         self.assertEqual("목표 성능 여유", plan["fps"]["capacity_label"])
 
     def test_case_can_be_left_unselected_when_importing_recommendation(self):
-        self.assertTrue(any(part["id"] == "case_none" and part["price"] == 0 for part in server.CASE_CATALOG))
+        self.assertTrue(any(part["id"] == "case_none" and part["price"] == 0 for part in CASE_CATALOG))
 
 
 if __name__ == "__main__":

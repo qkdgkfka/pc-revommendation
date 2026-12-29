@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,6 +10,10 @@ from server_catalogs import CATALOGS
 
 
 class FpsPerformanceTests(unittest.TestCase):
+    def setUp(self):
+        fps._fps_cache.clear()
+        self.addCleanup(fps._fps_cache.clear)
+
     def test_candidate_preview_only_measures_high_and_matches_full_estimate(self):
         for game in ('cyberpunk2077', 'genshin_impact', 'unknown_game'):
             with self.subTest(game=game):
@@ -27,7 +32,7 @@ class FpsPerformanceTests(unittest.TestCase):
 
     def conditions(self):
         return (dict(CATALOGS['gpu'][0]), dict(CATALOGS['cpu'][0]),
-                dict(CATALOGS['ram'][-1]), 'cyberpunk2077', '1440', 144, 'mid', ['rpg'])
+                dict(CATALOGS['ram'][-1]), 'cyberpunk2077', '1440', 144, ['rpg'])
 
     def test_identical_conditions_reuse_compute_and_return_independent_copies(self):
         args = self.conditions()
@@ -42,7 +47,7 @@ class FpsPerformanceTests(unittest.TestCase):
         args = list(self.conditions())
         with tempfile.TemporaryDirectory() as folder:
             snapshot = Path(folder) / 'benchmarks.json'
-            snapshot.write_text('{"measurements": []}')
+            snapshot.write_text('{"measurements": []}', encoding='utf-8')
             with patch.object(game_benchmarks, 'SNAPSHOT_PATH', snapshot), \
                  patch.object(fps, 'estimate_from_measurements', return_value=None) as measurements:
                 first = fps.estimate_fps_bundle(*args)
@@ -50,9 +55,29 @@ class FpsPerformanceTests(unittest.TestCase):
                 args[2]['speed'] = 2133
                 second = fps.estimate_fps_bundle(*args)
                 self.assertNotEqual(first['fps_by_option'], second['fps_by_option'])
-                snapshot.write_text('{"measurements": [], "revision": 2}')
+                snapshot.write_text('{"measurements": [], "revision": 2}', encoding='utf-8')
                 fps.estimate_fps_bundle(*args)
                 self.assertEqual(12, measurements.call_count)
+
+    def test_batch_checks_the_input_files_once_and_ends_with_the_ranking(self):
+        args = self.conditions()
+        revisions = iter(range(100))
+        with patch.object(fps, 'data_revision', side_effect=lambda: ('revision', next(revisions))) as revision, \
+             patch.object(fps, 'estimate_from_measurements', return_value=None) as measurements:
+            with self.assertRaises(RuntimeError), fps.estimate_batch():
+                with fps.estimate_batch():
+                    fps.estimate_fps_bundle(*args)
+                fps.estimate_fps_bundle(*args)
+                self.assertEqual((1, 4), (revision.call_count, measurements.call_count))
+                raise RuntimeError('ranking failed')
+            fps.estimate_fps_bundle(*args)
+            self.assertEqual((2, 8), (revision.call_count, measurements.call_count))
+
+    def test_batch_of_one_thread_does_not_freeze_another_thread(self):
+        with patch.object(fps, 'data_revision', return_value='revision'), fps.estimate_batch(), \
+             ThreadPoolExecutor(max_workers=1) as pool:
+            self.assertEqual('revision', fps._batch.revision)
+            self.assertIsNone(pool.submit(lambda: fps._batch.revision).result(timeout=2))
 
 
 if __name__ == '__main__':

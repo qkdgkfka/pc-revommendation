@@ -5,7 +5,8 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from pcbuilder import database, fps, recommendation as rec
+from backend_patch import patch_saved_products
+from pcbuilder import database, fps_model, recommendation as rec
 from recommendation_policy import gaming_objective
 from server_catalogs import CATALOGS
 
@@ -50,9 +51,9 @@ class PreferredMemoryTests(unittest.TestCase):
                'mb': 'mb_b650', 'psu': 'psu_850', 'storage': 'ssd_1tb_gen3'}
         self.inventory = {kind: [copy.deepcopy(next(p for p in CATALOGS[kind] if p['id'] == identifier))]
                           for kind, identifier in ids.items()}
-        for module, name in ((database, 'db_lookup_price'), (database, 'db_lookup_price_info'),
-                             (fps, 'db_lookup_benchmarks')):
-            guard = patch.object(module, name, return_value=None)
+        for module, name, value in ((database, 'db_lookup_price', None), (database, 'db_lookup_price_info', None),
+                                    (fps_model, 'db_lookup_benchmarks', [])):
+            guard = patch.object(module, name, return_value=value)
             guard.start()
             self.addCleanup(guard.stop)
 
@@ -96,9 +97,9 @@ class PreferredMemoryTests(unittest.TestCase):
                              url=f'https://prod.danawa.com/info/?pcode={10000 + index}',
                              image_url=f'https://img.danuri.io/ram-{index}.jpg',
                              price_source='danawa_live', price_status='verified', price_checked_at=observed))
-        with patch.object(rec.retail, 'market_products_response',
+        with patch.object(rec.product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': rows if kind == 'ram' else []}), \
-             patch.object(rec, 'saved_products', return_value=[]), \
+             patch_saved_products(), \
              patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
             found = rec.verified_recommendation_inventory()['ram']
         self.assertTrue({'ram-4', 'ram-5'}.issubset({row['id'] for row in found}))
@@ -108,9 +109,9 @@ class PreferredMemoryTests(unittest.TestCase):
                    product_name='Samsung DDR5 32GB', price=150000, price_source='catalog',
                    price_status='estimated', url='https://prod.danawa.com/info/?pcode=12345',
                    image_url='https://img.danuri.io/ram.jpg')
-        with patch.object(rec.retail, 'market_products_response',
+        with patch.object(rec.product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': [row] if kind == 'ram' else []}), \
-             patch.object(rec, 'saved_products', return_value=[]), \
+             patch_saved_products(), \
              patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
             self.assertEqual([], rec.verified_recommendation_inventory()['ram'])
 

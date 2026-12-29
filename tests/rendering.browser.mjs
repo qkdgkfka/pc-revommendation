@@ -1,12 +1,13 @@
 // Browser plugin unavailable: Playwright checks the production rendering API.
 // Retail product lists are fixtures; FPS requests use the running Python server.
-import { chromium, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { gameCategoryFor } from "../src/state/store.js";
+import { launchBrowser, screenshotPath } from "./browser-support.mjs";
 
 const origin = process.env.FRONTEND_URL || "http://127.0.0.1:4000";
 const catalog = await (await fetch(origin + "/api/catalog?compact=1")).json();
 let gpuId = "gpu_rtx5070";
-const browser = await chromium.launch({ headless: true, channel: "chrome" });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
@@ -87,7 +88,7 @@ try {
   );
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({
-    path: "/tmp/site2-rendering-dlss.png",
+    path: screenshotPath("rendering-dlss"),
     fullPage: true,
   });
   gpuId = "gpu_rx7800xt";
@@ -100,16 +101,28 @@ try {
   await page.locator("#productSearchInput").press("Enter");
   await expect(page.locator(".pc-product-row")).toContainText("7800 XT");
   await page.locator(".pc-product-row .pc-add").click();
-  await selectGame("starfield");
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/estimate-fps") &&
+        response.request().postDataJSON().game === "starfield",
+    ),
+    selectGame("starfield"),
+  ]);
+  const { fps } = await reply.json();
   panel = await details();
   await expect(panel).toContainText("FSR 3 Quality");
-  await expect(panel).toContainText("123.4 FPS");
-  await expect(panel).toContainText("220.2 FPS");
+  // These are estimates that move with the benchmark data, so compare with the API.
+  for (const id of ["upscale", "fg2"]) {
+    const mode = fps.graphics_modes.find((row) => row.id === id);
+    expect(mode.supported).toBe(true);
+    await expect(panel).toContainText(mode.avg_fps + " FPS");
+  }
   await expect(panel).not.toContainText("MFG 4");
   await page.setViewportSize({ width: 390, height: 844 });
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({
-    path: "/tmp/site2-rendering-fsr-mobile.png",
+    path: screenshotPath("rendering-fsr-mobile"),
     fullPage: false,
   });
   expect(

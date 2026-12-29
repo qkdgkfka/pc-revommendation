@@ -1,4 +1,4 @@
-"""Restricted retailer page lookup and confirmed local product storage."""
+"""Product details from a retailer's page, and locally confirmed products."""
 from __future__ import annotations
 
 from html import unescape
@@ -6,35 +6,15 @@ from html.parser import HTMLParser
 from pathlib import Path
 from threading import RLock
 from urllib.parse import urljoin
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 import json
 import re
 
-from product_images import product_page_key, retailer_image_url
+from product_images import retailer_image_url
+from product_pages import download_product_page, product_page_url
 
 
 IMPORT_PATH = Path(__file__).resolve().parent / "data" / "imported_products.json"
 _lock = RLock()
-
-
-def supported_product_url(value):
-    """Only exact Compuzone/Danawa product detail URLs can trigger a fetch."""
-    raw = str(value or "").strip()
-    if len(raw) > 2048 or not raw.startswith("https://"):
-        return ""
-    url = retailer_image_url(raw)
-    return url if product_page_key(url) else ""
-
-
-class ProductRedirect(HTTPRedirectHandler):
-    def __init__(self, key):
-        self.key = key
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        target = supported_product_url(newurl)
-        if not target or product_page_key(target) != self.key:
-            raise ValueError("Product page redirected to another destination")
-        return super().redirect_request(req, fp, code, msg, headers, target)
 
 
 class ProductPageParser(HTMLParser):
@@ -88,7 +68,7 @@ def _jsonld_product(chunks):
     for chunk in chunks:
         try:
             return next(walk(json.loads(chunk)))
-        except (ValueError, StopIteration, TypeError):
+        except (ValueError, StopIteration, RecursionError):
             continue
     return {}
 
@@ -116,7 +96,7 @@ def parse_product_page(html, url):
     price = offers.get("price") or parser.meta.get("product:price:amount") or parser.meta.get("og:price:amount")
     try:
         price = int(float(str(price).replace(",", "")))
-    except (ValueError, TypeError):
+    except (ValueError, OverflowError):
         price = 0
     description = structured.get("description") or parser.meta.get("og:description") or ""
     spec = re.sub(r"\s+", " ", unescape(str(description) + " " + " ".join(parser.text[:180])))[:2500]
@@ -125,22 +105,8 @@ def parse_product_page(html, url):
 
 
 def fetch_product_page(value, timeout=6):
-    url = supported_product_url(value)
-    if not url:
-        raise ValueError("Unsupported product URL")
-    key = product_page_key(url)
-    headers = {"User-Agent": "Mozilla/5.0", "Accept-Language": "ko-KR,ko;q=0.9", "Accept": "text/html"}
-    with build_opener(ProductRedirect(key)).open(Request(url, headers=headers), timeout=timeout) as response:
-        if product_page_key(response.geturl()) != key:
-            raise ValueError("Product page changed identity")
-        content_type = response.headers.get("Content-Type", "").lower()
-        if "text/html" not in content_type:
-            raise ValueError("Product URL did not return HTML")
-        raw = response.read(2_000_001)
-        if len(raw) > 2_000_000:
-            raise ValueError("Product page is too large")
-        charset = response.headers.get_content_charset() or ("euc-kr" if key[0] == "compuzone" else "utf-8")
-    return parse_product_page(raw.decode(charset, errors="replace"), url)
+    return parse_product_page(
+        download_product_page(value, timeout=timeout, max_bytes=2_000_000), product_page_url(value))
 
 
 def imported_products(part_type=None):

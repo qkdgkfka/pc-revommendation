@@ -1,119 +1,90 @@
-"""Bounded, same-origin delivery of actual retailer product photographs."""
-from collections import OrderedDict
-from pathlib import Path
+"""Photographs of retail products: fetched only from known hosts, then kept on disk and in memory."""
+from __future__ import annotations
+
 import hashlib
-import tempfile
-import time
-
 from html.parser import HTMLParser
-from threading import RLock
-from time import monotonic
-from urllib.parse import parse_qs, urljoin, urlparse, urlunparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
-from pcbuilder.cache import SingleFlight
-from url_safety import safe_external_url
+import os
+from pathlib import Path
+from threading import BoundedSemaphore, RLock, Thread
+import time
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urljoin, urlsplit
 
+from atomic_files import write_atomically
+from downloads import download
+from pcbuilder.cache import MemoryCache
+from product_pages import download_product_page, product_page_url
+from url_safety import allowed_https_url, host_in_domains
 
-DISK_CACHE_DIR = Path(__file__).resolve().parent / "data" / "product_images"
+Photo = Tuple[bytes, str]  # The content and its MIME type.
+
+DISK_CACHE_DIR = Path(__file__).resolve().parent / 'data' / 'product_images'
+DISK_CACHE_BYTES = 1024 * 1024 * 1024
+MEMORY_CACHE_BYTES = 24 * 1024 * 1024
 MAX_BYTES = 5 * 1024 * 1024
-CACHE_BYTES = 24 * 1024 * 1024
-CACHE_SECONDS = 6 * 60 * 60
-_cache = OrderedDict()
-_lock = RLock()
-_flight = SingleFlight(max_pending=64)
+# An older photo is still shown at once, and fetched again meanwhile.
+RENEW_AFTER_SECONDS = 6 * 60 * 60
+MAX_RENEWALS = 4  # At the same time.
+
 IMAGE_DOMAINS = (
     'danuri.io', 'danawa.com', 'compuzone.co.kr',
     'amd.com', 'nvidia.com', 'asus.com', 'msi.com', 'gigabyte.com', 'asrock.com',
     'samsung.com', 'skhynix.com', 'crucial.com', 'corsair.com', 'seasonic.com',
     'fsplifestyle.com', 'westerndigital.com', 'wd.com', 'kingston.com', 'teamgroupinc.com',
 )
+# By preference; a retailer may refuse a photo that is not asked for from its own pages.
+_REFERERS = (
+    (('compuzone.co.kr',), 'https://www.compuzone.co.kr/'),
+    (('danawa.com', 'danuri.io'), 'https://prod.danawa.com/'),
+)
+_PLACEHOLDER_NAMES = ('noimg', 'noimage', 'no_img')
+
+_cache = MemoryCache(max_entries=256, max_bytes=MEMORY_CACHE_BYTES)
+_disk_lock = RLock()
+_disk_usage: Dict[Path, int] = {}
+_renewals = BoundedSemaphore(MAX_RENEWALS)
 
 
-def retailer_image_url(value):
+def retailer_image_url(value: Any) -> str:
     """The public image endpoint must not become a general URL proxy."""
-    try:
-        raw = safe_external_url(value)
-        if not raw:
-            return ''
-        parsed = urlparse(raw)
-        host = (parsed.hostname or '').lower()
-        allowed = any(host == domain or host.endswith('.' + domain)
-                      for domain in IMAGE_DOMAINS)
-        if (parsed.scheme not in ('http', 'https') or not allowed
-                or parsed.username or parsed.password or parsed.port not in (None, 80, 443)):
-            return ''
-        return urlunparse(parsed._replace(scheme='https', netloc=host, fragment=''))
-    except (ValueError, TypeError):
-        return ''
+    return allowed_https_url(value, IMAGE_DOMAINS)
 
 
-def image_source_priority(url):
-    host = urlparse(retailer_image_url(url)).hostname or ''
-    if host == 'compuzone.co.kr' or host.endswith('.compuzone.co.kr'):
-        return 0
-    if any(host == domain or host.endswith('.' + domain) for domain in ('danawa.com', 'danuri.io')):
-        return 1
-    return 2
-
-
-def product_page_key(value):
-    """Identify the actual retailer SKU, independent of search/tracking parameters."""
-    url = retailer_image_url(value)
-    parsed = urlparse(url)
-    params = parse_qs(parsed.query)
-    if parsed.hostname == 'prod.danawa.com' and parsed.path.rstrip('/') == '/info':
-        code = params.get('pcode', [''])[0]
-        return ('danawa', code) if code.isdigit() else None
-    if parsed.hostname in ('www.compuzone.co.kr', 'compuzone.co.kr') and parsed.path == '/product/product_detail.htm':
-        code = params.get('ProductNo', [''])[0]
-        return ('compuzone', code) if code.isdigit() else None
-    return None
+def image_source_priority(url: Any) -> int:
+    host = urlsplit(retailer_image_url(url)).hostname or ''
+    return next((rank for rank, (domains, _referer) in enumerate(_REFERERS) if host_in_domains(host, domains)),
+                len(_REFERERS))
 
 
 class ProductPhotoParser(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.photos = []
+        self.photos: List[str] = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == 'meta' and (attrs.get('property') or attrs.get('name')) in ('og:image', 'twitter:image'):
-            self.photos.append(attrs.get('content', ''))
+            self.photos.append(attrs.get('content') or '')
 
 
-def fetch_product_page_image(value):
+def fetch_product_page_image(value: Any) -> str:
     """Recover a changed/missing photo from a known sales page, even if sold out."""
-    if not product_page_key(value):
+    url = product_page_url(value)
+    if not url:
         return ''
-    url = retailer_image_url(value)
+    parser = ProductPhotoParser()
     try:
-        with build_opener(RetailImageRedirect()).open(Request(url, headers={
-            'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'ko-KR,ko;q=0.9',
-        }), timeout=4) as response:
-            if product_page_key(response.geturl()) != product_page_key(url):
-                return ''
-            raw = response.read(2 * 1024 * 1024)
-            encoding = response.headers.get_content_charset() or ('euc-kr' if 'compuzone' in url else 'utf-8')
-        parser = ProductPhotoParser()
-        parser.feed(raw.decode(encoding, errors='replace'))
-        for photo in parser.photos:
-            image_url = retailer_image_url(urljoin(url, photo))
-            if image_url and not any(token in image_url.lower() for token in ('noimg', 'noimage', 'no_img')):
-                return image_url
-    except (OSError, ValueError, LookupError):
-        pass
-    return ''
+        # The head of the page names the photo, so its beginning is enough.
+        parser.feed(download_product_page(url, timeout=4, max_bytes=2 * 1024 * 1024, truncate=True))
+        photos = [retailer_image_url(urljoin(url, photo)) for photo in parser.photos]
+    except (OSError, ValueError):
+        return ''
+    return next((photo for photo in photos
+                 if photo and not any(name in photo.lower() for name in _PLACEHOLDER_NAMES)), '')
 
 
-class RetailImageRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        target = retailer_image_url(newurl)
-        if not target:
-            raise ValueError('Non-retailer image redirect')
-        return super().redirect_request(req, fp, code, msg, headers, target)
-
-
-def image_content_type(data):
+def image_content_type(data: bytes) -> str:
+    """Recognize a photo by its content; '' for anything else, whatever the server called it."""
     if data.startswith(b'\xff\xd8\xff'):
         return 'image/jpeg'
     if data.startswith(b'\x89PNG\r\n\x1a\n'):
@@ -127,91 +98,115 @@ def image_content_type(data):
     return ''
 
 
-def disk_product_image(url):
-    path = DISK_CACHE_DIR / (hashlib.sha256(url.encode()).hexdigest() + ".img")
+def _disk_path(url: str) -> Path:
+    return DISK_CACHE_DIR / (hashlib.sha256(url.encode()).hexdigest() + '.img')
+
+
+def _disk_stamp(url: str) -> Optional[Tuple[float, int, int]]:
+    """Return when the stored photo was fetched, with what else identifies the file; None without one."""
     try:
-        if time.time() - path.stat().st_mtime > CACHE_SECONDS:
-            return None
-        data = path.read_bytes()
-        mime = image_content_type(data)
-        return (data, mime) if mime and len(data) <= MAX_BYTES else None
+        stat = _disk_path(url).stat()
     except OSError:
         return None
+    return stat.st_mtime, stat.st_size, stat.st_ino
 
 
-def _disk_stamp(url):
-    path = DISK_CACHE_DIR / (hashlib.sha256(url.encode()).hexdigest() + '.img')
+def disk_product_image(url: str) -> Optional[Photo]:
     try:
-        stat = path.stat()
-        return (str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        data = _disk_path(url).read_bytes()
     except OSError:
-        return (str(path), None)
+        return None
+    content_type = image_content_type(data)
+    return (data, content_type) if content_type and len(data) <= MAX_BYTES else None
 
 
-def _remember_image(url, data, content_type):
-    stamp = _disk_stamp(url)
-    seconds = CACHE_SECONDS
-    if stamp[1] is not None:
-        seconds = min(seconds, stamp[1] / 1_000_000_000 + CACHE_SECONDS - time.time())
-    with _lock:
-        _cache[url] = (monotonic() + max(0, seconds), data, content_type, stamp)
-        _cache.move_to_end(url)
-        # Count once per insertion; repeat validations only stat metadata.
-        while len(_cache) > 256 or sum(len(item[1]) for item in _cache.values()) > CACHE_BYTES:
-            _cache.popitem(last=False)
+def _reserve_disk_space(size: int) -> None:
+    """Keep the photo folder under its limit by deleting its oldest files.
 
-def persist_product_image(url, data):
+    The folder is scanned on the first write and when it is full; in between,
+    a running total is enough. Whatever an interrupted write left behind counts
+    as well.
+    """
+    used = _disk_usage.get(DISK_CACHE_DIR)
+    if used is None or used + size > DISK_CACHE_BYTES:
+        with os.scandir(DISK_CACHE_DIR) as entries:
+            stored = sorted((entry.stat().st_mtime, entry.stat().st_size, entry.path)
+                            for entry in entries if entry.is_file())
+        used = sum(file_size for _, file_size, _ in stored)
+        # Free some extra room so a full folder is not rescanned every time.
+        limit = DISK_CACHE_BYTES if used + size <= DISK_CACHE_BYTES else DISK_CACHE_BYTES * 0.9
+        for _, file_size, path in stored:
+            if used + size <= limit:
+                break
+            try:
+                os.unlink(path)
+                used -= file_size
+            except OSError:
+                pass  # In use, or already gone: the next oldest makes room instead.
+    _disk_usage[DISK_CACHE_DIR] = used + size
+
+
+def persist_product_image(url: str, data: bytes) -> None:
     try:
-        DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        target = DISK_CACHE_DIR / (hashlib.sha256(url.encode()).hexdigest() + ".img")
-        with tempfile.NamedTemporaryFile(dir=DISK_CACHE_DIR, delete=False) as output:
-            output.write(data)
-            temporary = Path(output.name)
-        temporary.replace(target)
+        with _disk_lock:
+            DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            _reserve_disk_space(len(data))
+        write_atomically(_disk_path(url), data)
     except OSError:
-        pass
+        pass  # A read-only or full disk only costs the next request a download.
 
-def fetch_product_image(value):
+
+def fetch_product_image(value: Any) -> Optional[Photo]:
+    """Return a photo: the stored one at once, however old it is, else from its host."""
     url = retailer_image_url(value)
     if not url:
         return None
-    try:
-        return _flight.run(url, lambda: _fetch_product_image(url), timeout=6)
-    except TimeoutError:
-        return None
-
-
-def _fetch_product_image(url):
     stamp = _disk_stamp(url)
-    with _lock:
-        cached = _cache.get(url)
-        if cached and monotonic() < cached[0] and cached[3] == stamp:
-            _cache.move_to_end(url)
-            return cached[1], cached[2]
-        _cache.pop(url, None)
-    stored = disk_product_image(url)
-    if stored:
-        _remember_image(url, *stored)
-        return stored
-    host = urlparse(url).hostname or ''
-    priority = image_source_priority(url)
-    referer = ('https://www.compuzone.co.kr/' if priority == 0 else
-               'https://prod.danawa.com/' if priority == 1 else f'https://{host}/')
-    request = Request(url, headers={
-        'User-Agent': 'Mozilla/5.0', 'Referer': referer,
-        'Accept': 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
-    })
+    photo = _cache.get_or_compute(
+        (url, stamp), lambda: disk_product_image(url) or _download_photo(url),
+        # What was just stored is found under its new stamp from now on.
+        ttl=lambda _photo: RENEW_AFTER_SECONDS if _disk_stamp(url) == stamp else 0,
+        size=lambda photo: len(photo[0]) if photo else 0)
+    if photo and stamp and time.time() - stamp[0] > RENEW_AFTER_SECONDS:
+        _renew_in_background(url)
+    return photo
+
+
+def product_image_available(value: Any) -> bool:
+    """Whether the photo can be shown, without reading one that is stored already."""
+    url = retailer_image_url(value)
+    return bool(url and (_disk_stamp(url) or fetch_product_image(url)))
+
+
+def _download_photo(url: str) -> Optional[Photo]:
+    host = urlsplit(url).hostname or ''
+    referer = next((referer for domains, referer in _REFERERS if host_in_domains(host, domains)), f'https://{host}/')
     try:
-        with build_opener(RetailImageRedirect()).open(request, timeout=5) as response:
-            if not retailer_image_url(response.geturl()):
-                return None
-            data = response.read(MAX_BYTES + 1)
-        content_type = image_content_type(data)
-        if not content_type or len(data) > MAX_BYTES:
-            return None
+        data = download(url, allowed=retailer_image_url, timeout=5, max_bytes=MAX_BYTES, headers={
+            'User-Agent': 'Mozilla/5.0', 'Referer': referer,
+            'Accept': 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+        }).data
     except (OSError, ValueError):
-        # A transient failure never replaces an image with a cached placeholder.
+        return None  # A transient failure must not replace the photo by a placeholder.
+    content_type = image_content_type(data)
+    if not content_type:
         return None
     persist_product_image(url, data)
-    _remember_image(url, data, content_type)
     return data, content_type
+
+
+def _renew_in_background(url: str) -> None:
+    """Fetch an old photo again without a visitor waiting; when many are due, later requests do it."""
+    if _renewals.acquire(blocking=False):
+        Thread(target=_renew, args=(url,), name='photo-renewal', daemon=True).start()
+
+
+def _renew(url: str) -> None:
+    try:
+        # Even if this fails, the next attempt is due only after the same time.
+        os.utime(_disk_path(url))
+        _download_photo(url)
+    except OSError:
+        pass  # Deleted meanwhile, or the folder is read-only.
+    finally:
+        _renewals.release()

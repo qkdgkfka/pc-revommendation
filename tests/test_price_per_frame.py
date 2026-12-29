@@ -1,6 +1,6 @@
 import unittest
 
-import server_fixed as server
+import services as server
 
 
 class PricePerFrameTests(unittest.TestCase):

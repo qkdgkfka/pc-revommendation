@@ -1,6 +1,6 @@
 import unittest
 
-import server_fixed as server
+import services as server
 from steam_hardware import gpu_key, steam_gpu_share
 
 

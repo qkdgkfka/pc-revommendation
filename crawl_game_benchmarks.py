@@ -14,9 +14,11 @@ import json
 from pathlib import Path
 import re
 from urllib.parse import unquote, urljoin
-from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
+
+from atomic_files import write_atomically
+from downloads import download_source
 
 GN_URL = "https://gamersnexus.net/gpus/nvidia-selling-lies-rtx-5070-founders-edition-review-benchmarks"
 GEEK_URL = "https://geekawhat.com/nvidia-geforce-rtx-5070-review/"
@@ -203,9 +205,9 @@ def crawl(output=DEFAULT_OUTPUT):
     rows, sources = [], []
     pages = []
     for url, parser in [(GN_URL, parse_gn), (GEEK_URL, parse_geek)]:
-        request = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; PCBuilderBenchmark/1.0)", "Accept": "text/html"})
-        with urlopen(request, timeout=30) as response:
-            html = response.read().decode("utf-8")
+        html = download_source(url, headers={
+            "User-Agent": "Mozilla/5.0 (compatible; PCBuilderBenchmark/1.0)", "Accept": "text/html",
+        }).data.decode("utf-8")
         rows.extend(parser(html))
         pages.append(html)
         sources.append({"url": url, "html_sha256": hashlib.sha256(html.encode()).hexdigest()})
@@ -225,10 +227,7 @@ def crawl(output=DEFAULT_OUTPUT):
         for key in ("fg_calibration", "upscale_calibration", "fsr_support"):
             if key in previous:
                 snapshot[key] = previous[key]
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_suffix(".tmp")
-    temporary.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(output)
+    write_atomically(output, json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n")
     if output.resolve() == DEFAULT_OUTPUT.resolve():
         from game_database import save_snapshot
         save_snapshot(snapshot)

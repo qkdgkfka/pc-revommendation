@@ -9,10 +9,11 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.request import Request, urlopen
 from bs4 import BeautifulSoup
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from atomic_files import write_atomically
+from downloads import download_source
 from server_catalogs import GAME_OPTIONS, GPU_CATALOG
 
 B2G = "https://www.back2gaming.com/review/nvidia-geforce-rtx-5070-founders-edition/"
@@ -55,8 +56,8 @@ CPU_MAP = {"Ryzen7 9800X 3D":("cpu_r7_9800x3d","AMD Ryzen 7 9800X3D"),
            "Corei9 14900K":("cpu_i9_14900k","Intel Core i9-14900K"),
            "Corei5 14400F":("cpu_i5_14400f","Intel Core i5-14400F")}
 def fetch(url):
-    with urlopen(Request(url,headers={"User-Agent":"Mozilla/5.0 (PCBuilder game data refresh)"}),timeout=30) as response:
-        return response.read(8_000_001).decode("utf-8-sig")
+    headers = {"User-Agent": "Mozilla/5.0 (PCBuilder game data refresh)"}
+    return download_source(url, headers=headers).data.decode("utf-8-sig")
 def number(value):
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value.strip()):
         return None
@@ -217,7 +218,7 @@ def main():
     counts={g["id"]:sum(r["game"]==g["id"] for r in snapshot["measurements"]) for g in GAME_OPTIONS}
     report["coverage"]=counts
     snapshot["collected_at"]=report["checked_at"]
-    tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(snapshot,ensure_ascii=False,indent=2)+"\n",encoding="utf8");tmp.replace(path)
+    write_atomically(path, json.dumps(snapshot,ensure_ascii=False,indent=2)+"\n")
     (ROOT/"data/game_data_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
     print(json.dumps(report,ensure_ascii=False))
 if __name__=="__main__":main()

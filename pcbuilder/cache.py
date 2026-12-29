@@ -9,6 +9,22 @@ from threading import RLock
 import time
 
 
+class BoundedDict(dict):
+    """Mapping that forgets its oldest entry instead of growing with client input."""
+
+    def __init__(self, max_entries):
+        super().__init__()
+        self.max_entries = max_entries
+        self._lock = RLock()
+
+    def __setitem__(self, key, value):
+        with self._lock:
+            self.pop(key, None)  # A rewritten entry counts as the newest one.
+            while len(self) >= self.max_entries:
+                del self[next(iter(self))]
+            super().__setitem__(key, value)
+
+
 class SingleFlight:
     def __init__(self, max_pending=128):
         self.max_pending = max_pending

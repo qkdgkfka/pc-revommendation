@@ -1,9 +1,9 @@
-from backend_patch import patch_backend
+from backend_patch import patch_backend, patch_saved_products
 """Search/pagination regressions at the API/provider HTML boundary."""
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
-import server_fixed as s
+import services as s
 
 CATEGORIES = {
     'cpu': ('113973', 'CPU', 'Intel Core i5-14600KF'),
@@ -32,7 +32,7 @@ class ProductBrowsingTests(unittest.TestCase):
     def setUp(self):
         s.MARKET_BROWSE_CACHE.clear()
         getattr(s, 'MARKET_SEARCH_CACHE', {}).clear()
-        self.saved = patch_backend(s, 'saved_products', return_value=[])
+        self.saved = patch_saved_products()
         self.persist = patch_backend(s, 'remember_products')
         self.saved.start(); self.persist.start()
         self.addCleanup(self.saved.stop); self.addCleanup(self.persist.stop)
@@ -83,7 +83,7 @@ class ProductBrowsingTests(unittest.TestCase):
 
     def test_live_and_saved_alias_ids_deduplicate_by_retail_sku(self):
         old = dict(id='old-alias',name='ASUS B850 AM5',price=999000,price_status='cached',url='https://prod.danawa.com/info/?pcode=10000&cate=112751')
-        with patch_backend(s, 'saved_products', return_value=[old]), patch_backend(s, '_market_fetch_html', side_effect=self.provider('mb',17)):
+        with patch_saved_products([old]), patch_backend(s, '_market_fetch_html', side_effect=self.provider('mb',17)):
             result = s.market_products_response('mb', source='danawa',limit=50)
         self.assertEqual(17,len(result['items']))
         self.assertNotIn('old-alias',[r['id'] for r in result['items']])
@@ -184,7 +184,7 @@ class ProductBrowsingTests(unittest.TestCase):
         names = ['Intel Core i5-14600', 'Intel Core i5-14600K', 'Intel Core i5-14600KF', 'AMD Ryzen 7 9800X3D']
         rows = [dict(id=str(i), name=name, price=200000, url=f'https://prod.danawa.com/info/?pcode={i+100}&cate=113973')
                 for i, name in enumerate(names)]
-        with patch_backend(s, 'saved_products', return_value=rows):
+        with patch_saved_products(rows):
             for query in ['인텔', '14600']:
                 with self.subTest(query=query):
                     result = s.saved_market_page('cpu', query, 1, 50, 'danawa')
@@ -198,9 +198,9 @@ class ProductBrowsingTests(unittest.TestCase):
     def test_partial_and_exact_source_queries_keep_independent_caches(self):
         names = ['Intel Core i5-14600', 'Intel Core i5-14600K', 'Intel Core i5-14600KF']
         with patch_backend(s, '_market_fetch_html', return_value=html_rows('cpu', 0, len(names), names)) as fetch:
-            partial = s._market_source_page('cpu', '14600', 1, 40, 'danawa')
-            exact = s._market_source_page('cpu', '14600', 1, 40, 'danawa', exact_query=True)
-            cached_partial = s._market_source_page('cpu', '14600', 1, 40, 'danawa')
+            partial = s.market_source_page('cpu', '14600', 1, 40, 'danawa')
+            exact = s.market_source_page('cpu', '14600', 1, 40, 'danawa', exact_query=True)
+            cached_partial = s.market_source_page('cpu', '14600', 1, 40, 'danawa')
         self.assertEqual(names, [row['name'] for row in partial['items']])
         self.assertEqual(names[:1], [row['name'] for row in exact['items']])
         self.assertEqual(names, [row['name'] for row in cached_partial['items']])

@@ -1,10 +1,12 @@
 """Shared extraction and intentionally different crawler/runtime contracts."""
+import time
 import unittest
 
 import crawl_data as crawler
+from pcbuilder import quote_rules
 import product_metadata as metadata
+from retailer_pages import read_danawa_page
 import retailer_parsing
-import server_fixed as server
 
 
 SEARCH_URL = "https://prod.danawa.com/"
@@ -63,15 +65,21 @@ class SharedExtractionTests(unittest.TestCase):
         self.assertEqual("", regex_rows[0]["name"])
         self.assertEqual("FSP Hydro 750W", soup_rows[0]["name"])
 
+    def test_time_grows_only_linearly_with_hostile_markup(self):
+        for fragment in ("</b> ", "1,234</b> ", "1234567890", '<li class="prod_item"', '<p class="price_sect', '<p class="prod_name">', "<a href='x"):
+            with self.subTest(fragment=fragment):
+                html = '<li class="prod_item">1234' + fragment * (200_000 // len(fragment))
+                started = time.process_time()
+                list(retailer_parsing.danawa_regex_products(html, SEARCH_URL))
+                self.assertLess(time.process_time() - started, 3)
+
 
 class AdapterContractTests(unittest.TestCase):
-    def test_regex_adapters_keep_their_existing_entity_cleanup(self):
+    def test_only_the_live_search_decodes_entities_in_names(self):
         crawler_row = crawler.parse_danawa_top_product_regex(PRODUCTS, SEARCH_URL, "", "psu")
-        server_row = server.parse_danawa_top_product_regex(PRODUCTS, SEARCH_URL, "", "psu")
-        self.assertEqual("FSP Hydro 750W &amp; Gold", crawler_row["name"])
-        self.assertEqual("FSP Hydro 750W & Gold", server_row["name"])
-        self.assertEqual(120000, crawler_row["price"])
-        self.assertEqual(120000, server_row["price"])
+        live_row = next(row for row in read_danawa_page(PRODUCTS, SEARCH_URL).products if row.price)
+        self.assertEqual(("FSP Hydro 750W &amp; Gold", 120000), (crawler_row["name"], crawler_row["price"]))
+        self.assertEqual(("FSP Hydro 750W & Gold", 120000), (live_row.name, live_row.price))
 
     def test_runtime_capacity_and_variant_matching_remains_stricter(self):
         for query, product in [
@@ -85,7 +93,7 @@ class AdapterContractTests(unittest.TestCase):
         self.assertFalse(crawler.compatible_product_name("RTX 4070", "RTX 4070 Ti"))
         self.assertFalse(metadata.compatible_price_name("RTX 4070", "RTX 4070 Ti"))
 
-    def test_runtime_selects_the_requested_vram_while_crawler_keeps_token_overlap(self):
+    def test_live_search_selects_the_requested_vram_while_crawler_keeps_token_overlap(self):
         html = """
         <li class="prod_item"><p class="prod_name"><a href="/info/?pcode=8">MSI RTX 4060 Ti 8GB</a></p>
           <input id="productItem_categoryInfo_8" value="그래픽카드"><input id="min_price_8" value="350000"></li>
@@ -95,36 +103,31 @@ class AdapterContractTests(unittest.TestCase):
         for parse_name in ("parse_danawa_top_product_regex", "parse_danawa_top_product"):
             with self.subTest(parser=parse_name):
                 crawler_row = getattr(crawler, parse_name)(html, SEARCH_URL, "RTX 4060 Ti 16GB", "gpu")
-                server_row = getattr(server, parse_name)(html, SEARCH_URL, "RTX 4060 Ti 16GB", "gpu")
                 self.assertEqual("MSI RTX 4060 Ti 8GB", crawler_row["name"])
                 self.assertEqual(350000, crawler_row["price"])
-                self.assertEqual("MSI RTX 4060 Ti 16GB", server_row["name"])
-                self.assertEqual(450000, server_row["price"])
                 self.assertNotIn("block", crawler_row)
                 self.assertNotIn("node", crawler_row)
+        matching = [(row.name, row.price) for row in read_danawa_page(html, SEARCH_URL).products
+                    if metadata.compatible_price_name("RTX 4060 Ti 16GB", row.name)]
+        self.assertEqual([("MSI RTX 4060 Ti 16GB", 450000)], matching)
 
-    def test_untyped_soup_fallback_keeps_runtime_link_and_crawler_page_price(self):
-        if crawler.BeautifulSoup is None or server.BeautifulSoup is None:
+    def test_untyped_soup_fallback_keeps_the_page_price(self):
+        if crawler.BeautifulSoup is None:
             self.skipTest("BeautifulSoup is optional")
         html = '<a href="/info/?pcode=1">FSP Hydro 750W</a> 100,000원'
         crawler_row = crawler.parse_danawa_top_product(html, SEARCH_URL)
-        server_row = server.parse_danawa_top_product(html, SEARCH_URL)
         self.assertEqual(("", SEARCH_URL), (crawler_row["name"], crawler_row["url"]))
-        self.assertEqual(("FSP Hydro 750W", "https://prod.danawa.com/info/?pcode=1"), (server_row["name"], server_row["url"]))
         self.assertEqual(100000, crawler_row["price"])
-        self.assertEqual(100000, server_row["price"])
 
-    def test_query_building_keeps_runtime_gpu_normalization_and_extra_categories(self):
+    def test_crawler_queries_name_the_category_of_some_parts(self):
         self.assertEqual("NVIDIA GeForce RTX 4070 그래픽카드", crawler.danawa_query_for_part("NVIDIA GeForce RTX 4070", "gpu"))
-        self.assertEqual("RTX 4070 그래픽카드", server.danawa_query_for_part("NVIDIA GeForce RTX 4070", "gpu"))
         self.assertEqual("Seagate 4TB", crawler.danawa_query_for_part("Seagate 4TB", "hdd"))
-        self.assertEqual("Seagate 4TB HDD", server.danawa_query_for_part("Seagate 4TB", "hdd"))
 
     def test_runtime_extended_categories_and_gpu_rejections_remain_runtime_only(self):
         self.assertTrue(crawler.danawa_category_matches("hdd", "SSD"))
-        self.assertFalse(server.danawa_category_matches("hdd", "SSD"))
+        self.assertFalse(quote_rules.danawa_category_matches("hdd", "SSD"))
         self.assertFalse(crawler.danawa_name_rejected("gpu", "ASUS RTX 4070 냉각"))
-        self.assertTrue(server.danawa_name_rejected("gpu", "ASUS RTX 4070 냉각"))
+        self.assertTrue(quote_rules.danawa_name_rejected("gpu", "ASUS RTX 4070 냉각"))
 
     def test_both_price_parsers_reject_sub_thousand_and_keep_won_digits(self):
         for raw, expected in [("999원", None), ("1,000원", 1000), ("₩ 123,456", 123456), ("", None)]:

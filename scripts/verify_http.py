@@ -62,7 +62,7 @@ def main():
         'font_bytes': len(font), 'games': len(catalog['games']), 'fps_source': fps['fps']['fps_source'],
     }
     if args.output:
-        args.output.write_text(json.dumps(result, indent=2) + '\n')
+        args.output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(result, indent=2))
 
 

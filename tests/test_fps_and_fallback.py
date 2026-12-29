@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import game_benchmarks as benchmarks
-import server_fixed as server
+import services as server
 
 
 def part(kind, identifier):
@@ -46,20 +46,20 @@ class GameFpsCoverageTests(unittest.TestCase):
 
     def test_measurement_is_not_modified_for_exact_reference_conditions(self):
         row = next(r for r in benchmarks.load_measurements() if r["game"] == "black_myth_wukong" and r["resolution"] == "1440" and r["gpu_id"] == "gpu_rtx5070")
-        fps = server.estimate_fps_bundle(part("gpu",row["gpu_id"]), part("cpu",row["cpu_id"]), {"gb":32}, row["game"], row["resolution"], 144,"mid", ["rpg"])
+        fps = server.estimate_fps_bundle(part("gpu",row["gpu_id"]), part("cpu",row["cpu_id"]), {"gb":32}, row["game"], row["resolution"], 144, ["rpg"])
         self.assertEqual(row["avg_fps"], fps["fps_by_option"][row["preset"]])
         self.assertEqual("measured_benchmark", fps["option_evidence"][row["preset"]]["method"])
 
     def test_weaker_cpu_reduces_fps_and_increases_cpu_penalty(self):
         gpu = part("gpu", "gpu_rtx5090")
-        bundles = [server.estimate_fps_bundle(gpu, part("cpu",identifier), {"gb":32},"starfield","1080",144,"mid",["rpg"])
+        bundles = [server.estimate_fps_bundle(gpu, part("cpu",identifier), {"gb":32},"starfield","1080",144,["rpg"])
                    for identifier in ("cpu_r5_5500", "cpu_r7_9800x3d")]
         self.assertLess(bundles[0]["avg_fps"], bundles[1]["avg_fps"])
         self.assertGreater(bundles[0]["bottleneck"]["cpu_percent"], bundles[1]["bottleneck"]["cpu_percent"])
 
     def test_4k_only_evidence_does_not_become_a_false_cpu_limit_at_1080p(self):
         gpu, cpu = part("gpu", "gpu_rtx5070"), part("cpu", "cpu_r7_9800x3d")
-        bundles = [server.estimate_fps_bundle(gpu, cpu, {"gb":32}, "alan_wake2", resolution, 144, "mid", ["rpg"])
+        bundles = [server.estimate_fps_bundle(gpu, cpu, {"gb":32}, "alan_wake2", resolution, 144, ["rpg"])
                    for resolution in ("1080", "1440", "2160")]
         self.assertGreater(bundles[0]["fps_by_option"]["high"], bundles[1]["fps_by_option"]["high"])
         self.assertGreater(bundles[1]["fps_by_option"]["high"], bundles[2]["fps_by_option"]["high"])
@@ -107,7 +107,7 @@ class VerifiedInventoryRecommendationTests(unittest.TestCase):
         verified.start()
         self.addCleanup(verified.stop)
         self.addCleanup(server.RECOMMENDATION_CACHE.clear)
-        for name,value in [("db_lookup_price",None),("db_lookup_benchmarks",[]),("resolve_verified_gpu_market_prices",{}),("refresh_recommendation_prices",None)]:
+        for name,value in [("db_lookup_price",None),("db_lookup_benchmarks",[])]:
             patcher=patch_backend(server,name,return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -120,7 +120,7 @@ class VerifiedInventoryRecommendationTests(unittest.TestCase):
                 self.assertTrue(payload["warning"])
 
     def test_verified_prices_are_not_replaced_after_selection(self):
-        with patch_backend(server,"refresh_recommendation_prices") as refresh:
+        with patch_backend(server,"resolve_recommendation_price_cache") as refresh:
             p=server.recommend({"budget":2000000,"game":"apex"})
         refresh.assert_not_called()
         for row in p["results"].values():

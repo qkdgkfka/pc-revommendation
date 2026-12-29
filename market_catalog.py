@@ -1,140 +1,220 @@
-"""Persist observed retail products without presenting saved prices as live quotes."""
+"""Products that were seen at the retailers, each with the date of its price.
+
+They come from the bundled snapshot, from the live searches of this
+installation and from the collection script. A saved price is never presented
+as a live quote.
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import wraps
+from itertools import count
 import json
+import logging
 from pathlib import Path
 from threading import RLock
-from urllib.parse import urlparse
+from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from urllib.parse import urlsplit
+
+from atomic_files import write_atomically
+from price_age import is_current, seen_at
 from retail_database import read_products
+from url_safety import PRODUCT_PAGE_HOSTS
+
+logger = logging.getLogger(__name__)
+Row = Dict[str, Any]
+Products = Dict[str, List[Row]]  # By part type.
+
+DATA_DIR = Path(__file__).resolve().parent / 'data'
+SNAPSHOT_PATH = DATA_DIR / 'product_catalog.json'
+CACHE_PATH = DATA_DIR / 'market_cache.json'
+PART_TYPES = ('cpu', 'gpu', 'mb', 'ram', 'storage', 'hdd', 'psu', 'case', 'software')
+MAX_REMEMBERED = 1200  # Products of each part type in the runtime cache.
 
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
-SNAPSHOT_PATH = DATA_DIR / "product_catalog.json"
-CACHE_PATH = DATA_DIR / "market_cache.json"
-PART_TYPES = ("cpu", "gpu", "mb", "ram", "storage", "hdd", "psu", "case", "software")
-MAX_PRICE_AGE_HOURS = 24
+class SavedProducts(NamedTuple):
+    """The products of one part type. They are shared, so they must not be modified."""
+    rows: Tuple[Row, ...]
+    version: int  # Different whenever the products are.
+
+
+_NO_PRODUCTS: Products = {}
+_NO_ROWS: List[Row] = []
+
+
+class _ProductFile(NamedTuple):
+    """What was last read from a file. A damaged one keeps the products that it held before."""
+    stamp: Any = None
+    products: Products = _NO_PRODUCTS
+    damaged: bool = False
+
+
 _lock = RLock()
-_file_cache = {}
-_rows_cache = {}
-_EMPTY_CATALOG = {}
+_files: Dict[Path, _ProductFile] = {}
+_saved: Dict[str, Tuple[Tuple[Any, ...], SavedProducts]] = {}
+_versions = count(1)
 
 
-def _read_catalog(path):
+def _file_stamp(path: Path) -> Any:
+    stat = path.stat()
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
+def _products_in(content: bytes) -> Products:
+    payload = json.loads(content)
+    products = payload.get('products', {}) if isinstance(payload, dict) else None
+    if not isinstance(products, dict) or not all(isinstance(rows, list) for rows in products.values()):
+        raise ValueError('The file does not list products by part type')
+    return products
+
+
+def _load_file(path: Path) -> _ProductFile:
+    """Read a file if it changed since the last time. Raises OSError if it cannot be read now."""
+    known = _files.get(path) or _ProductFile()
     try:
-        stat = path.stat()
-        stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
-        if path in _file_cache and _file_cache[path][0] == stamp:
-            return _file_cache[path][1]
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        products = payload.get("products", {})
-        if not isinstance(products, dict):
-            return _EMPTY_CATALOG
-        _file_cache[path] = (stamp, products)
-        return products
-    except (OSError, ValueError, TypeError):
-        return _EMPTY_CATALOG
+        stamp = _file_stamp(path)
+    except FileNotFoundError:
+        known = _ProductFile()
+    else:
+        if stamp != known.stamp:
+            content = path.read_bytes()
+            try:
+                known = _ProductFile(stamp, _products_in(content))
+            except ValueError:
+                logger.warning('%s is damaged', path.name, exc_info=True)
+                known = _ProductFile(stamp, known.products, damaged=True)
+    _files[path] = known
+    return known
 
 
-def _verified_retail_row(item):
-    if not isinstance(item, dict) or not item.get("id") or not item.get("name"):
+def _read_file(path: Path) -> Products:
+    try:
+        return _load_file(path).products
+    except OSError:
+        logger.warning('Could not read %s', path.name, exc_info=True)
+        return _files.get(path, _ProductFile()).products
+
+
+def _verified_retail_row(item: Any) -> bool:
+    if not isinstance(item, dict) or not isinstance(item.get('id'), str) or not item['id'] or not item.get('name'):
         return False
     try:
-        host = (urlparse(item.get("url", "")).hostname or "").lower()
-        price = float(item.get("price", 0))
-        checked = item.get("price_checked_at") or item.get("scraped_at")
-        return bool(checked and 1000 <= price <= 20_000_000 and host in {
-            "prod.danawa.com", "www.compuzone.co.kr", "compuzone.co.kr",
-        })
-    except (ValueError, TypeError):
+        address = urlsplit(item.get('url', ''))
+        price = float(item.get('price', 0))
+        return bool(seen_at(item) and 1000 <= price <= 20_000_000
+                    and address.scheme in ('http', 'https') and address.hostname in PRODUCT_PAGE_HOSTS)
+    except (AttributeError, TypeError, ValueError):
         return False
 
 
-def _saved_rows(part_type):
-    """Reuse validation/merging until either source snapshot is replaced.
-
-    Called under _lock. The source dictionaries are retained for identity checks;
-    callers receive fresh row copies and price age is calculated separately.
-    """
-    snapshot = _read_catalog(SNAPSHOT_PATH)
-    runtime = _read_catalog(CACHE_PATH)
-    database = read_products(DATA_DIR / "pc.db")
-    cached = _rows_cache.get(part_type)
-    if cached and cached[0] is snapshot and cached[1] is runtime and cached[2] is database:
-        return cached[3]
-    combined = {}
-    for source in (snapshot, runtime, database):
-        for item in source.get(part_type, []):
-            if _verified_retail_row(item):
-                previous = combined.get(item["id"], {})
-                checked = str(item.get("price_checked_at") or item.get("scraped_at") or "")
-                old_checked = str(previous.get("price_checked_at") or previous.get("scraped_at") or "")
-                if checked >= old_checked:
-                    combined[item["id"]] = dict(item)
-                elif item.get("image_url") == previous.get("image_url") and item.get("image_checked_at"):
-                    previous["image_checked_at"] = item["image_checked_at"]
-    rows = tuple(combined.values())
-    _rows_cache[part_type] = (snapshot, runtime, database, rows)
-    return rows
-
-
-def saved_products(part_type, now=None):
-    """Return timestamped fallback choices; a saved quote is never labelled live."""
-    if part_type not in PART_TYPES:
-        return []
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    with _lock:
-        rows = _saved_rows(part_type)
-    output = []
-    for saved in rows:
-        item = dict(saved)
-        checked = str(item.get("price_checked_at") or item.get("scraped_at"))
-        try:
-            observed = datetime.fromisoformat(checked.replace("Z", "+00:00"))
-            if observed.tzinfo is None:
-                observed = observed.replace(tzinfo=timezone.utc)
-            age = (current - observed).total_seconds()
-            fresh = 0 <= age < MAX_PRICE_AGE_HOURS * 3600
-        except ValueError:
-            fresh = False
-        provider = "compuzone" if "compuzone" in item["url"].lower() else "danawa"
-        item.update(
+def _newest_rows(sources: Iterable[Iterable[Row]], part_type: str) -> List[Row]:
+    """Merge the sources, keeping the latest price of each product."""
+    newest: Dict[Any, Row] = {}
+    for item in (item for source in sources for item in source if _verified_retail_row(item)):
+        known = newest.get(item['id'], {})
+        if seen_at(item) >= seen_at(known):
+            newest[item['id']] = dict(item)
+        elif item.get('image_url') == known.get('image_url') and item.get('image_checked_at'):
+            known['image_checked_at'] = item['image_checked_at']
+    for row in newest.values():
+        row.update(
             part_type=part_type,
-            price_checked_at=checked,
-            price_source=provider + "_snapshot",
-            price_status="cached" if fresh else "stale",
-            price_verified=fresh,
-            price_stale=not fresh,
-            stale=not fresh,
-            source_url=item.get("source_url") or item["url"],
+            price_checked_at=seen_at(row),
+            price_source=('compuzone' if 'compuzone' in row['url'].lower() else 'danawa') + '_snapshot',
+            source_url=row.get('source_url') or row['url'],
         )
-        output.append(item)
-    return output
+    return list(newest.values())
 
 
-def remember_products(part_type, items):
-    """Save successful fetches atomically. Network failure never erases choices."""
+def _read_sources() -> Tuple[Products, ...]:
+    return _read_file(SNAPSHOT_PATH), _read_file(CACHE_PATH), read_products(DATA_DIR / 'pc.db')
+
+
+def _inventory(part_type: str, all_sources: Tuple[Products, ...]) -> SavedProducts:
+    sources = tuple(source.get(part_type, _NO_ROWS) for source in all_sources)
+    known = _saved.get(part_type)
+    if known and all(before is now for before, now in zip(known[0], sources)):
+        return known[1]
+    saved = SavedProducts(tuple(_newest_rows(sources, part_type)), next(_versions))
+    _saved[part_type] = sources, saved
+    return saved
+
+
+def saved_inventory(part_type: str) -> SavedProducts:
+    """Return the saved products; the same object until one of their sources changes."""
     if part_type not in PART_TYPES:
-        return
+        return SavedProducts((), 0)
+    with _lock:
+        return _inventory(part_type, _read_sources())
+
+
+def saved_versions() -> Tuple[int, ...]:
+    """Identify the saved products of all part types."""
+    with _lock:
+        sources = _read_sources()
+        return tuple(_inventory(part_type, sources).version for part_type in PART_TYPES)
+
+
+def from_saved_products(compute: Callable[[str, Tuple[Row, ...]], Any]) -> Callable[[str], Any]:
+    """Turn a function of (part type, saved products) into one of the part type alone.
+
+    It is computed again only when the products change, and once for all
+    requests that wait for it at that moment. The result is shared, so it must
+    not be modified.
+    """
+    locks = {part_type: RLock() for part_type in PART_TYPES}
+    known: Dict[str, Tuple[int, Any]] = {}
+
+    @wraps(compute)
+    def current(part_type: str) -> Any:
+        if part_type not in locks:
+            return compute(part_type, ())
+        saved = saved_inventory(part_type)
+        with locks[part_type]:
+            if known.get(part_type, (None,))[0] != saved.version:
+                known[part_type] = saved.version, compute(part_type, saved.rows)
+            return known[part_type][1]
+
+    return current
+
+
+def with_price_status(rows: Iterable[Row], now: Optional[datetime] = None) -> List[Row]:
+    """Return copies of saved products with the status that their price has now."""
+    moment = (now or datetime.now(timezone.utc)).timestamp()
+    products = []
+    for row in rows:
+        current = is_current(seen_at(row), moment)
+        products.append({**row, 'price_status': 'cached' if current else 'stale',
+                         'price_verified': current, 'price_stale': not current, 'stale': not current})
+    return products
+
+
+def saved_products(part_type: str, now: Optional[datetime] = None) -> List[Row]:
+    """Return copies of the saved products of one part type."""
+    return with_price_status(saved_inventory(part_type).rows, now)
+
+
+def remember_products(part_type: str, items: Iterable[Row]) -> None:
+    """Keep products just seen at a shop. A failure to store them never loses earlier ones."""
     accepted = [dict(item) for item in items if _verified_retail_row(item)]
-    if not accepted:
+    if part_type not in PART_TYPES or not accepted:
         return
     with _lock:
-        products = dict(_read_catalog(CACHE_PATH))
-        indexed = {item["id"]: item for item in products.get(part_type, [])}
-        indexed.update({item["id"]: item for item in accepted})
-        products[part_type] = list(indexed.values())[-1200:]
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        temporary = CACHE_PATH.with_suffix(".tmp")
         try:
-            temporary.write_text(json.dumps({
-                "schema_version": 1,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-                "products": products,
-            }, ensure_ascii=False, indent=2), encoding="utf-8")
-            temporary.replace(CACHE_PATH)
+            known = _load_file(CACHE_PATH)
+            if known.damaged:
+                # It may still hold something that a person can recover.
+                CACHE_PATH.replace(CACHE_PATH.with_name(CACHE_PATH.name + '.damaged'))
+            remembered = {row['id']: row for row in (*known.products.get(part_type, _NO_ROWS), *accepted)}
+            products = {**known.products, part_type: list(remembered.values())[-MAX_REMEMBERED:]}
+            write_atomically(CACHE_PATH, json.dumps({
+                'schema_version': 1,
+                'updated_at': datetime.now(timezone.utc).isoformat(),
+                'products': products,
+            }, ensure_ascii=False, separators=(',', ':')))
+            # What was just written need not be read back, and the products of
+            # the other part types stay the same objects.
+            _files[CACHE_PATH] = _ProductFile(_file_stamp(CACHE_PATH), products)
         except OSError:
-            # A read-only installation can still browse live results.
-            pass
+            # Read-only, or in use by another program: the next search saves again.
+            logger.info('Could not store the products seen at the shops', exc_info=True)

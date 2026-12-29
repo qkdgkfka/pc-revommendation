@@ -1,4 +1,3 @@
-from backend_patch import patch_backend
 """Regression cases for observed retail quotes and outage recovery."""
 import tempfile
 import time
@@ -7,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from backend_patch import patch_backend, patch_saved_products
 import market_catalog
-import server_fixed as server
+import services as server
 from test_market_sources import danawa_group, compuzone_row
 from urllib.error import HTTPError, URLError
 
@@ -66,8 +66,7 @@ class MarketRecoveryTests(unittest.TestCase):
             "Samsung 990 PRO M.2 NVMe", "Samsung 990 EVO Plus M.2 NVMe")
         with patch_backend(server, "_market_fetch_html", return_value=html):
             result = server.fetch_market_top_product(
-                "Samsung 990 EVO Plus NVMe SSD 1TB", "storage",
-                catalog_price=105000, source="danawa")
+                "Samsung 990 EVO Plus NVMe SSD 1TB", "storage", source="danawa")
         self.assertIsNotNone(result)
         self.assertEqual(331560, result["price"])
         self.assertEqual("https://img.danuri.io/product.jpg", result["image_url"])
@@ -82,18 +81,16 @@ class MarketRecoveryTests(unittest.TestCase):
         row = self.quote(price_status="cached", price_source="danawa_snapshot")
         with patch_backend(server, "_ensure_db_connection", return_value=None):
             info = server.store_danawa_price({"name": row["name"]}, "cpu", row)
-        part = {"name": row["name"], "price_checked_at": "2020-01-01T00:00:00Z"}
-        server.apply_price_info_to_part(part, info)
-        self.assertEqual("cached", part["price_status"])
-        self.assertEqual(row["price_checked_at"], part["scraped_at"])
-        self.assertEqual(row["price_checked_at"], part["price_checked_at"])
+        self.assertEqual("cached", info["price_status"])
+        self.assertEqual(row["price_checked_at"], info["scraped_at"])
         with patch_backend(server, "resolve_recommendation_price_cache",
                           return_value={("cpu", server.canonical_name(row["name"])): info}):
             result = server.price_lookup_response({"items":[{"type":"cpu", "name":row["name"]}]})
         self.assertEqual("cached", result["results"][0]["price_status"])
+        self.assertEqual(row["price_checked_at"], result["results"][0]["scraped_at"])
 
     def test_queued_parts_can_finish_their_price_request(self):
-        def lookup(name, *args):
+        def lookup(name, *args, **options):
             time.sleep(1.6)
             return self.quote(name=name)
         wanted = {("cpu", str(i)): ({"name":f"Test CPU {i}", "price":300000}, "cpu") for i in range(7)}
@@ -144,7 +141,7 @@ class MarketRecoveryTests(unittest.TestCase):
         ):
             with self.subTest(part_type=part_type):
                 row = {"name":listed, "image_url":"https://img.danuri.io/wrong.jpg"}
-                with patch_backend(server, "saved_products", return_value=[row]):
+                with patch_saved_products([row]):
                     self.assertEqual([], server.saved_part_image_urls(requested, part_type))
 
     def test_gpu_price_match_rejects_mobile_and_other_suffixes(self):

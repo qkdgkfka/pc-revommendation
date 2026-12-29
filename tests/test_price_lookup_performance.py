@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
-from pcbuilder import database, retail, runtime
+from pcbuilder import database, quote_rules, runtime
 from product_metadata import canonical_name
 
 
@@ -30,7 +30,7 @@ class PriceLookupPerformanceTests(unittest.TestCase):
         rows.update({f'intel core {i}': dict(row, name=f'Intel Core {i}') for i in range(200)})
         with patch.object(database, 'ensure_db_cache_loaded'), \
              patch.object(runtime, 'DB_CACHE', {'prices_by_name': rows}), \
-             patch.object(retail, 'retail_quote_valid', wraps=retail.retail_quote_valid) as validate:
+             patch.object(quote_rules, 'retail_quote_valid', wraps=quote_rules.retail_quote_valid) as validate:
             result = database.db_lookup_price_info({'name': name}, 'cpu')
         self.assertEqual(200000, result['price'])
         self.assertEqual('db_name_fuzzy', result['price_source'])
@@ -45,7 +45,7 @@ class PriceLookupPerformanceTests(unittest.TestCase):
         rows[canonical_name(name)] = row
         with patch.object(database, 'ensure_db_cache_loaded'), \
              patch.object(runtime, 'DB_CACHE', {'prices_by_name': rows}), \
-             patch.object(retail, 'retail_quote_valid', wraps=retail.retail_quote_valid) as validate:
+             patch.object(quote_rules, 'retail_quote_valid', wraps=quote_rules.retail_quote_valid) as validate:
             result = database.db_lookup_price_info({'name': name}, 'cpu')
         self.assertEqual(200000, result['price'])
         self.assertEqual('db_name_exact', result['price_source'])

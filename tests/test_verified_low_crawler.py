@@ -19,8 +19,8 @@ class VerifiedLowCrawlerTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('verified_lows', path)
         self.crawler = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.crawler)
-        self.html = (FIXTURES / 'b2g_low_review.html').read_text()
-        self.csv = (FIXTURES / 'b2g_low_rows.csv').read_text()
+        self.html = (FIXTURES / 'b2g_low_review.html').read_text(encoding='utf-8')
+        self.csv = (FIXTURES / 'b2g_low_rows.csv').read_text(encoding='utf-8')
 
     def test_actual_csv_metric_and_reference_card_survive_normalization(self):
         rows, pending = self.crawler.parse_source(self.html, self.csv, '2026-10-11T00:00:00+00:00')
@@ -80,12 +80,12 @@ class VerifiedLowCrawlerTests(unittest.TestCase):
             initial = {'schema_version': 1, 'measurements': [untouched],
                        'graphics_measurements': [{'mode': 'fg'}], 'feature_support': {'foo': True},
                        'pending_measurements': [{'source_url': 'other-pending'}], 'sources': []}
-            snapshot.write_text(json.dumps(initial))
+            snapshot.write_text(json.dumps(initial), encoding='utf-8')
             sources = {self.crawler.REVIEW_URL: self.html.encode(), self.crawler.CSV_URL: self.csv.encode()}
             fetch = lambda url: sources[url]
             for _ in range(2):
                 self.crawler.refresh(snapshot, db, root / 'evidence', fetcher=fetch)
-            saved = json.loads(snapshot.read_text())
+            saved = json.loads(snapshot.read_text(encoding='utf-8'))
             self.assertEqual(2, len(saved['measurements']))
             self.assertEqual(untouched, saved['measurements'][0])
             self.assertEqual(initial['graphics_measurements'], saved['graphics_measurements'])
@@ -104,16 +104,16 @@ class VerifiedLowCrawlerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); snapshot = root / 'snapshot.json'
             initial = '{"measurements": [], "marker": "keep"}'
-            snapshot.write_text(initial)
+            snapshot.write_text(initial, encoding='utf-8')
             with self.assertRaises(OSError):
                 self.crawler.refresh(snapshot, root / 'db', root / 'evidence',
                                      fetcher=lambda _: (_ for _ in ()).throw(OSError('offline')))
-            self.assertEqual(initial, snapshot.read_text())
+            self.assertEqual(initial, snapshot.read_text(encoding='utf-8'))
             sources = {self.crawler.REVIEW_URL: self.html.encode(), self.crawler.CSV_URL: self.csv.encode()}
             with patch.object(self.crawler, 'save_snapshot', side_effect=OSError('disk failed')):
                 with self.assertRaises(OSError):
                     self.crawler.refresh(snapshot, root / 'db', root / 'evidence', fetcher=sources.__getitem__)
-            self.assertEqual(initial, snapshot.read_text())
+            self.assertEqual(initial, snapshot.read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

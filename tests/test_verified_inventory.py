@@ -1,10 +1,10 @@
-from backend_patch import patch_backend
+from backend_patch import patch_backend, patch_saved_products
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-import server_fixed as s
+import services as s
 
 class VerifiedInventoryTests(unittest.TestCase):
     def test_early_gpu_photos_cannot_block_a_later_required_cpu_photo(self):
@@ -33,7 +33,7 @@ class VerifiedInventoryTests(unittest.TestCase):
             return b'photo', 'image/jpeg'
 
         with patch_backend(s, 'market_products_response', side_effect=seller), \
-             patch_backend(s, 'saved_products', return_value=[]), \
+             patch_saved_products(), \
              patch_backend(s, 'fetch_product_image', side_effect=photo):
             result = s.verified_recommendation_inventory()
         self.assertFalse(blocked, 'A GPU batch starved the CPU photo')
@@ -54,7 +54,7 @@ class VerifiedInventoryTests(unittest.TestCase):
             return b'photo', 'image/jpeg'
 
         with patch_backend(s, 'market_products_response', side_effect=seller), \
-             patch_backend(s, 'saved_products', return_value=[]), \
+             patch_saved_products(), \
              patch_backend(s, 'fetch_product_image', side_effect=photo), \
              ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(s.verified_recommendation_inventory)
@@ -77,7 +77,7 @@ class VerifiedInventoryTests(unittest.TestCase):
 
     def inventory(self, rows, photo):
         with patch_backend(s, "market_products_response", side_effect=lambda kind, **kw: {"items": rows if kind == "cpu" else []}), \
-             patch_backend(s, "saved_products", return_value=[]), \
+             patch_saved_products(), \
              patch_backend(s, "fetch_product_image", return_value=photo):
             return s.verified_recommendation_inventory()
 

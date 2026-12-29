@@ -5,9 +5,9 @@ crawler preserves retail text, while runtime metadata removes marketing words.
 """
 from __future__ import annotations
 
-from html import unescape
 import re
-from typing import Any, Optional
+from html import unescape
+from typing import Any, Iterator, Match, Optional, Pattern, Tuple
 
 
 PRODUCT_MARKETING_TERMS = (
@@ -25,6 +25,9 @@ _MODEL_PATTERNS = (
     r"\b\d{3}[a-z]\b",
     r"\b\d{4,5}[a-z]{0,3}\b",
 )
+# Python refuses to convert numbers of thousands of digits; no price has this many.
+MAX_PRICE_DIGITS = 15
+_UNFINISHED_TAG = re.compile(r"<(?!!)(?![^<>]*>)")
 
 
 def normalize_whitespace(value: str) -> str:
@@ -40,7 +43,46 @@ def clean_visible_text(value: Any) -> str:
 
 
 def strip_html_tags(value: str) -> str:
-    return re.sub(r"<[^>]+>", " ", value or "")
+    """Replace every tag with a space; the time grows only linearly with hostile text."""
+    text = value or ""
+    kept, position = [], 0
+    start = text.find("<")
+    while start >= 0:
+        end = text.find(">", start + 1)
+        if end < 0:
+            break
+        if end > start + 1:  # "<>" is text.
+            kept += (text[position:start], " ")
+            position = end + 1
+        start = text.find("<", max(position, start + 1))
+    kept.append(text[position:])
+    return "".join(kept)
+
+
+def complete_tags(html: str) -> str:
+    """Escape each "<" that no ">" closes, so that patterns stay within one tag."""
+    return _UNFINISHED_TAG.sub("&lt;", html)
+
+
+def elements(opening: Pattern[str], closing: str, html: str) -> Iterator[Tuple[Match[str], str]]:
+    """Yield (opening tag, content) of each element.
+
+    One pattern for "opening, anything, closing" would rescan the rest of the
+    page for every opening tag that is never closed.
+    """
+    end_tag = re.compile(re.escape(closing), re.I)
+    match = opening.search(html)
+    while match:
+        end = end_tag.search(html, match.end())
+        if not end:
+            return
+        yield match, html[match.end():end.start()]
+        match = opening.search(html, end.end())
+
+
+def element_content(opening: Pattern[str], closing: str, html: str, default: str = "") -> str:
+    """Return the content of the first matching element, or the default without one."""
+    return next((content for _tag, content in elements(opening, closing, html)), default)
 
 
 def strip_html(value: str) -> str:
@@ -60,7 +102,7 @@ def canonical_name(value: Any) -> str:
 
 def parse_price_value(text: Any) -> Optional[int]:
     digits = re.sub(r"[^\d]", "", str(text or ""))
-    if not digits:
+    if not digits or len(digits) > MAX_PRICE_DIGITS:
         return None
     value = int(digits)
     return value if value >= 1000 else None

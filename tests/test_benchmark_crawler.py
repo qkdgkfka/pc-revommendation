@@ -1,4 +1,3 @@
-import io
 import json
 from pathlib import Path
 import tempfile
@@ -6,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import crawl_game_benchmarks as crawler
+from downloads import Download
 
 
 class BenchmarkCrawlerTests(unittest.TestCase):
@@ -55,7 +55,7 @@ class BenchmarkCrawlerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "benchmarks.json"
             output.write_text("previous snapshot", encoding="utf-8")
-            with patch.object(crawler, "urlopen", side_effect=[io.BytesIO(b"page one"), io.BytesIO(b"page two")]), \
+            with patch.object(crawler, "download_source", side_effect=[Download(b"page one", {}), Download(b"page two", {})]), \
                     patch.object(crawler, "parse_gn", return_value=[]), \
                     patch.object(crawler, "parse_geek", side_effect=ValueError("changed source")):
                 with self.assertRaises(ValueError):

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pcbuilder import recommendation, runtime
 from pcbuilder import database
+import product_import
 from server_catalogs import CATALOGS
 
 
@@ -70,27 +71,27 @@ class RecommendationPerformanceTests(unittest.TestCase):
         self.assertTrue(cached['engine']['cached'])
         self.assertEqual(1, fetch.call_count)
 
-    def test_config_revision_invalidates_complete_result(self):
-        config = Path(self.folder.name) / 'config.json'
-        config.write_text('{}')
-        with patch.object(runtime, 'CONFIG_PATH', config), \
+    def test_replaced_data_file_invalidates_complete_result(self):
+        imported = Path(self.folder.name) / 'imported.json'
+        imported.write_text('{}', encoding='utf-8')
+        with patch.object(product_import, 'IMPORT_PATH', imported), \
              patch.object(recommendation, 'verified_recommendation_inventory', side_effect=self.inventory) as fetch:
             recommendation.recommend({'budget': 2100000})
             recommendation.recommend({'budget': 2100000})
-            config.write_text('{"revision": 2}')
+            imported.write_text('{"revision": 2}', encoding='utf-8')
             recommendation.recommend({'budget': 2100000})
         self.assertEqual(2, fetch.call_count)
 
     def test_revision_change_during_compute_is_not_cached_as_new_revision(self):
-        config = Path(self.folder.name) / 'concurrent-config.json'
-        config.write_text('{}')
+        imported = Path(self.folder.name) / 'concurrent-import.json'
+        imported.write_text('{}', encoding='utf-8')
         calls = []
         def inventory():
             calls.append(True)
             if len(calls) == 1:
-                config.write_text('{"revision": 2}')
+                imported.write_text('{"revision": 2}', encoding='utf-8')
             return self.inventory()
-        with patch.object(runtime, 'CONFIG_PATH', config), \
+        with patch.object(product_import, 'IMPORT_PATH', imported), \
              patch.object(recommendation, 'verified_recommendation_inventory', side_effect=inventory):
             recommendation.recommend({'budget': 2300000})
             recommendation.recommend({'budget': 2300000})

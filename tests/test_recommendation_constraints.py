@@ -3,7 +3,7 @@ import random
 import unittest
 from unittest.mock import patch
 
-import server_fixed as server
+import services as server
 from component_compatibility import platform_compatibility
 
 

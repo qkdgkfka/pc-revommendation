@@ -4,8 +4,8 @@ import json
 import re
 import unicodedata
 from datetime import datetime,timezone
-from urllib.request import Request,urlopen
 from pathlib import Path
+from downloads import download_source
 from scripts.refresh_game_data import metadata,base_row,fetch,normalized
 
 REVIEW="https://www.thefpsreview.com/2025/11/17/overclocking-nvidia-geforce-rtx-5070/"
@@ -25,8 +25,7 @@ def reviewed_charts():
     for slug,game,preset,label,avg,up in CHARTS:
         url="https://cdn.thefpsreview.com/wp-content/uploads/2025/11/"+slug+"_rtx5070_overclocked-png.webp"
         if url not in html:raise ValueError("Reviewed chart removed")
-        with urlopen(Request(url,headers={"User-Agent":"Mozilla/5.0"}),timeout=30) as response:
-            raw=response.read(2_000_001)
+        raw=download_source(url,max_bytes=2_000_000).data
         if hashlib.sha256(raw).hexdigest()!=PINS[slug]:
             raise ValueError("Chart changed; manual review required: "+game)
         row=base_row(meta,raw.hex())

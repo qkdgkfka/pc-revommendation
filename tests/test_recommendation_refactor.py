@@ -4,14 +4,15 @@ import random
 import unittest
 from unittest.mock import patch
 
-from pcbuilder import recommendation as rec, database, pricing, fps
+from pcbuilder import database, fps_model, plan_value, recommendation as rec
 from server_catalogs import CATALOGS
 
 
 class RecommendationRefactorTests(unittest.TestCase):
     def setUp(self):
-        for module, name in ((database, "db_lookup_price"), (database, "db_lookup_price_info"), (fps, "db_lookup_benchmarks")):
-            guard = patch.object(module, name, return_value=None)
+        for module, name, value in ((database, "db_lookup_price", None), (database, "db_lookup_price_info", None),
+                                    (fps_model, "db_lookup_benchmarks", [])):
+            guard = patch.object(module, name, return_value=value)
             guard.start()
             self.addCleanup(guard.stop)
         self.inventory = copy.deepcopy({k: CATALOGS[k] for k in ("cpu", "gpu", "ram", "mb", "psu", "storage")})
@@ -103,7 +104,7 @@ class RecommendationRefactorTests(unittest.TestCase):
     def test_unlimited_price_refresh_never_marks_build_over_budget(self):
         plan = {"budget_mode": "unlimited", "tierBudget": 1500000, "budget_max": None,
                 "parts": {"gpu": {"price": 5000000}}}
-        pricing.recompute_plan_total(plan)
+        plan_value.recompute_plan_total(plan)
         self.assertEqual("unlimited", plan["budget_status"])
         self.assertEqual(0, plan["budget_overrun"])
 

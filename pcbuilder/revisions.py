@@ -1,77 +1,57 @@
-"""Read-only dependency stamps and precise price freshness cache expiry."""
-from datetime import datetime, timezone
-from pathlib import Path
+"""Identify the files that an answer was computed from, and how long its prices keep their status."""
+from __future__ import annotations
+
 import hashlib
 import json
+from pathlib import Path
 import time
+from typing import Any, Iterator, Tuple
+
+from price_age import MAX_PRICE_AGE_SECONDS, seen_at, timestamp
 
 from . import runtime as state
 
 
-def file_stamp(path):
-    path = Path(path)
+def file_stamp(path: Any) -> Tuple[Any, ...]:
+    """Return a value that differs once the file is written or replaced."""
     try:
-        stat = path.stat()
-        return (str(path.resolve()), stat.st_mtime_ns, stat.st_size, stat.st_ino)
+        stat = Path(path).stat()
     except OSError:
-        return (str(path.absolute()), None)
+        return str(path), None
+    return str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino
 
 
-def database_stamp():
-    return tuple(file_stamp(path) for path in (state.DB_PATH, str(state.DB_PATH) + '-wal'))
+def database_stamp() -> Tuple[Any, ...]:
+    # Committed writes may live only in the write-ahead log.
+    return file_stamp(state.DB_PATH), file_stamp(f'{state.DB_PATH}-wal')
 
 
-def data_revision():
-    import market_catalog
-    import product_import
-    import game_benchmarks
-    import game_database
-    import rendering_calibration
-    return (database_stamp(), state.DB_CACHE.get('_generation', 0),
-            file_stamp(state.CONFIG_PATH),
-            file_stamp(market_catalog.SNAPSHOT_PATH), file_stamp(market_catalog.CACHE_PATH),
-            file_stamp(market_catalog.DATA_DIR / 'pc.db'),
-            file_stamp(str(market_catalog.DATA_DIR / 'pc.db') + '-wal'),
-            file_stamp(product_import.IMPORT_PATH), file_stamp(game_benchmarks.SNAPSHOT_PATH),
-            file_stamp(game_database.DB_PATH), file_stamp(str(game_database.DB_PATH) + '-wal'),
-            file_stamp(rendering_calibration.CALIBRATION_PATH))
-
-
-def fingerprint(value):
+def fingerprint(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str,
                                      separators=(',', ':')).encode()).hexdigest()
 
 
-def freshness_ttl(value, maximum=300):
-    """Never retain a price status across its 24 hour boundary (or future date)."""
-    current = time.time()
-    expires = current + maximum
-    seen = set()
-
-    def visit(item):
-        nonlocal expires
+def _price_times(value: Any) -> Iterator[float]:
+    """Yield when each price within a nested answer was seen."""
+    pending, visited = [value], set()
+    while pending:
+        item = pending.pop()
         if isinstance(item, dict):
-            if id(item) in seen:
-                return
-            seen.add(id(item))
-            checked = item.get('price_checked_at') or item.get('scraped_at') or item.get('checked_at')
-            if checked:
-                try:
-                    observed = datetime.fromisoformat(str(checked).replace('Z', '+00:00'))
-                    if observed.tzinfo is None:
-                        observed = observed.replace(tzinfo=timezone.utc)
-                    stamp = observed.timestamp()
-                    boundary = stamp if stamp > current else stamp + state.DANAWA_PRICE_MAX_AGE_HOURS * 3600
-                    if boundary > current:
-                        expires = min(expires, boundary)
-                except (ValueError, TypeError, OverflowError):
-                    pass
-            for child in item.values():
-                visit(child)
+            if id(item) in visited:
+                continue
+            visited.add(id(item))
+            seen = timestamp(seen_at(item))
+            if seen is not None:
+                yield seen
+            pending.extend(item.values())
         elif isinstance(item, (list, tuple)):
-            for child in item:
-                visit(child)
+            pending.extend(item)
 
-    visit(value)
-    # Expire just before a boundary, avoiding inclusive/exclusive source policies.
-    return max(0, expires - current - .001)
+
+def freshness_ttl(value: Any, maximum: float = 300) -> float:
+    """Return for how many seconds no price within the answer changes its status."""
+    now = time.time()
+    # A time in the future does not count as current until it is reached.
+    changes = (seen if seen > now else seen + MAX_PRICE_AGE_SECONDS for seen in _price_times(value))
+    first = min((moment for moment in changes if moment > now), default=now + maximum)
+    return max(0, min(first, now + maximum) - now - .001)

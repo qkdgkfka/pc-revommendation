@@ -5,8 +5,9 @@ import unittest
 from unittest.mock import patch
 from urllib.error import URLError
 
+from backend_patch import patch_saved_products
 from market_search import ProductPager
-from pcbuilder import retail, runtime
+from pcbuilder import product_browser, retail, runtime
 
 
 class RequestDeadlineTests(unittest.TestCase):
@@ -17,7 +18,7 @@ class RequestDeadlineTests(unittest.TestCase):
             with self.subTest(error=type(error).__name__), \
                  patch.object(retail, '_market_fetch_html', side_effect=error), \
                  patch.object(retail, 'saved_market_page', return_value={'items': []}):
-                result = retail._market_source_page('ram', 'socket-deadline-test', 1, 40, 'danawa', persist=False)
+                result = retail.market_source_page('ram', 'socket-deadline-test', 1, 40, 'danawa', persist=False)
                 self.assertEqual('timeout', result['error_kind'])
                 self.assertEqual('unavailable', result['status'])
 
@@ -26,7 +27,7 @@ class RequestDeadlineTests(unittest.TestCase):
         self.addCleanup(runtime.MARKET_BROWSE_CACHE.clear)
         with patch.object(retail, '_market_fetch_html', side_effect=TimeoutError), \
              patch.object(retail, 'saved_market_page', return_value={'items': []}):
-            result = retail._market_source_page('ram', 'deadline-test', 1, 40, 'danawa', True, .1, False)
+            result = retail.market_source_page('ram', 'deadline-test', 1, 40, 'danawa', True, .1, False)
         self.assertEqual('timeout', result['error_kind'])
         self.assertEqual('unavailable', result['status'])
 
@@ -40,11 +41,11 @@ class RequestDeadlineTests(unittest.TestCase):
     def test_timeout_reason_reaches_product_response(self):
         runtime.MARKET_SEARCH_CACHE.clear()
         self.addCleanup(runtime.MARKET_SEARCH_CACHE.clear)
-        with patch.object(retail, '_market_source_page', return_value={
+        with patch.object(retail, 'market_source_page', return_value={
             'items': [], 'status': 'unavailable', 'has_more': False, 'source_url': '',
             'cached': False, 'error_kind': 'timeout', 'error': '판매처 조회 제한 시간을 초과했습니다.',
-        }), patch.object(retail, 'saved_products', return_value=[]):
-            result = retail.market_products_response('ram', 'deadline-test', source='danawa', persist=False)
+        }), patch_saved_products():
+            result = product_browser.market_products_response('ram', 'deadline-test', source='danawa', persist=False)
         self.assertFalse(result['ok'])
         self.assertEqual('timeout', result['error_kind'])
 

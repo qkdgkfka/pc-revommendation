@@ -13,17 +13,16 @@ import gzip
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import re
 import sys
-import tempfile
-from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from atomic_files import write_atomically
+from downloads import download_source
 from game_database import save_snapshot
 from scripts.refresh_game_data import B2G as REVIEW_URL, CSV_URL, GAMES, GPU_IDS, normalized, parse_b2g
 
@@ -56,12 +55,8 @@ def sha256(raw):
 
 
 def fetch(url):
-    request = Request(url, headers={'User-Agent': 'Mozilla/5.0 (PCBuilder benchmark source validation)'})
-    with urlopen(request, timeout=25) as response:
-        raw = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise ValueError('Source exceeds response size limit')
-    return raw
+    headers = {'User-Agent': 'Mozilla/5.0 (PCBuilder benchmark source validation)'}
+    return download_source(url, headers=headers, timeout=25, max_bytes=MAX_RESPONSE_BYTES).data
 
 
 def parse_source(html, csv_text, collected_at):
@@ -130,21 +125,6 @@ def parse_source(html, csv_text, collected_at):
     return rows, pending
 
 
-def _atomic_bytes(path, raw):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
-    try:
-        with os.fdopen(handle, 'wb') as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, path)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
-
-
 def refresh(snapshot_path, database_path, evidence_dir, fetcher=fetch):
     """Fail before mutation on fetch/parser errors; retain unrelated snapshot data."""
     snapshot_path, evidence_dir = Path(snapshot_path), Path(evidence_dir)
@@ -158,7 +138,7 @@ def refresh(snapshot_path, database_path, evidence_dir, fetcher=fetch):
     for label, url, raw in [('review', REVIEW_URL, raw_html), ('csv', CSV_URL, raw_csv)]:
         digest = sha256(raw)
         name = 'back2gaming-5070-' + label + '-' + digest[:16] + '.gz'
-        _atomic_bytes(evidence_dir / name, gzip.compress(raw, mtime=0))
+        write_atomically(evidence_dir / name, gzip.compress(raw, mtime=0))
         evidence.append({'url': url, 'filename': name, 'sha256': digest,
                          'uncompressed_bytes': len(raw), 'collected_at': checked})
     for row in rows:
@@ -176,11 +156,11 @@ def refresh(snapshot_path, database_path, evidence_dir, fetcher=fetch):
               'low_metric_label': LOW_COLUMN, 'validated_measurements': len(rows)}
     snapshot['sources'] = [s for s in snapshot.get('sources', []) if s.get('url') != REVIEW_URL] + [source]
     snapshot['collected_at'] = checked
-    encoded = (json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
+    encoded = json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
     # SQLite updates only game snapshot tables inside its transaction. A failed
     # DB write leaves the previous JSON untouched. JSON replacement is atomic.
     save_snapshot(snapshot, Path(database_path))
-    _atomic_bytes(snapshot_path, encoded)
+    write_atomically(snapshot_path, encoded)
     return {'source_url': REVIEW_URL, 'collected_at': checked, 'previous_rows': len(prior),
             'validated_rows': len(rows), 'added_rows': len(rows) - len(prior),
             'low_metric_label': LOW_COLUMN, 'raw_evidence': evidence,

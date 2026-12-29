@@ -1,5 +1,4 @@
 """Regression cases for rendering evidence used by the production API."""
-import io
 import json
 from pathlib import Path
 import tempfile
@@ -8,6 +7,7 @@ from unittest.mock import patch
 
 import crawl_game_benchmarks as crawler
 import rendering_calibration as calibration
+from downloads import Download
 from graphics_estimates import graphics_scenarios
 from pcbuilder import fps as fps_service
 from scripts import refresh_rendering_calibration as refresh
@@ -30,7 +30,7 @@ class RenderingRuntimeTests(unittest.TestCase):
             path = Path(folder) / 'rendering.json'
             path.write_text(json.dumps({'fg_calibration': [paired_row()],
                 'upscale_calibration': [paired_row()],
-                'fsr_support': {'starfield': {'fsr': True, 'fg': True, 'version': 'FSR 3'}}}))
+                'fsr_support': {'starfield': {'fsr': True, 'fg': True, 'version': 'FSR 3'}}}), encoding='utf-8')
             with patch.object(calibration, 'CALIBRATION_PATH', path, create=True), \
                  patch('game_database.load_snapshot', return_value={'measurements': []}):
                 calibration.calibration_data.cache_clear()
@@ -96,8 +96,8 @@ class RenderingRuntimeTests(unittest.TestCase):
                     'fsr_support': {'starfield': {'fsr': True}}}
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'snapshot.json'
-            path.write_text(json.dumps(previous))
-            with patch.object(crawler, 'urlopen', side_effect=[io.BytesIO(b'one'), io.BytesIO(b'two')]), \
+            path.write_text(json.dumps(previous), encoding='utf-8')
+            with patch.object(crawler, 'download_source', side_effect=[Download(b'one', {}), Download(b'two', {})]), \
                  patch.object(crawler, 'parse_gn', return_value=[]), \
                  patch.object(crawler, 'parse_geek', return_value=[]), \
                  patch.object(crawler, 'parse_graphics_modes', return_value=[]):
@@ -136,13 +136,13 @@ class RenderingRuntimeTests(unittest.TestCase):
         self.assertNotIn('upscale', rows)
         self.assertEqual(rows['upscale_unavailable']['unavailable_reason'], 'missing_evidence')
 
-    def test_fps_revision_changes_when_rendering_file_is_replaced(self):
+    def test_data_revision_changes_when_rendering_file_is_replaced(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'rendering.json'; path.write_text('{}')
+            path = Path(folder) / 'rendering.json'; path.write_text('{}', encoding='utf-8')
             with patch.object(calibration, 'CALIBRATION_PATH', path, create=True):
-                first = fps_service._fps_revision()
-                path.write_text('{"revision": 2}')
-                self.assertNotEqual(first, fps_service._fps_revision())
+                first = fps_service.data_revision()
+                path.write_text('{"revision": 2}', encoding='utf-8')
+                self.assertNotEqual(first, fps_service.data_revision())
 
     def test_live_api_has_dlss_fg_and_vendor_specific_fsr_evidence(self):
         for gpu, technology in [('gpu_rtx5070', 'DLSS'), ('gpu_rx7800xt', 'FSR')]:
@@ -156,7 +156,7 @@ class RenderingRuntimeTests(unittest.TestCase):
                 self.assertTrue(all(r['game'] == 'starfield' for r in rows['fg2']['calibration_references']))
 
     def test_every_runtime_pair_reconstructs_the_recorded_average(self):
-        archive = json.loads(calibration.CALIBRATION_PATH.read_text())
+        archive = json.loads(calibration.CALIBRATION_PATH.read_text(encoding='utf-8'))
         self.assertTrue(archive['fg_calibration'])
         for row in archive['fg_calibration']:
             with self.subTest(game=row['game'], factor=row['factor']), \

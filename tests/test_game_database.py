@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from game_database import save_snapshot, load_snapshot, save_prediction, read_prediction
+from game_database import save_snapshot, load_snapshot, save_predictions, read_prediction
 
 class GameDatabaseTests(unittest.TestCase):
     def test_snapshot_roundtrip_and_pending_separation(self):
@@ -19,10 +19,19 @@ class GameDatabaseTests(unittest.TestCase):
             db=Path(d)/"pc.db"
             a={"game":"a","gpu":"x","cpu":"y","resolution":"1440","native":60}
             b={**a,"native":30}
-            save_prediction(a,[{"id":"fg2","avg_fps":110}],"v1",db)
+            save_predictions([(a,[{"id":"fg2","avg_fps":110}])],"v1",db)
             self.assertEqual(read_prediction(a,"v1",db)[0]["avg_fps"],110)
             self.assertIsNone(read_prediction(a,"v2",db))
             self.assertIsNone(read_prediction(b,"v1",db))
+
+    def test_a_new_model_replaces_the_predictions_of_the_previous_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            db=Path(d)/"pc.db"
+            save_predictions([({"gpu":"x"},[{"id":"native"}]), ({"gpu":"y"},[{"id":"native"}])],"v1",db)
+            save_predictions([({"gpu":"x"},[{"id":"fg2"}])],"v2",db)
+            self.assertIsNone(read_prediction({"gpu":"x"},"v1",db))
+            self.assertIsNone(read_prediction({"gpu":"y"},"v1",db))
+            self.assertEqual([{"id":"fg2"}],read_prediction({"gpu":"x"},"v2",db))
 
     def test_invalid_refresh_rolls_back_previous_observations(self):
         with tempfile.TemporaryDirectory() as d:

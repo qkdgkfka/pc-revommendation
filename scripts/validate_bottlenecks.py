@@ -23,7 +23,7 @@ def main():
     from pcbuilder import fps
     from server_catalogs import CATALOGS, GAME_FPS_PROFILES
 
-    fixture = json.loads((ROOT / 'tests/fixtures/bottleneck_review_cases.json').read_text())
+    fixture = json.loads((ROOT / 'tests/fixtures/bottleneck_review_cases.json').read_text(encoding='utf-8'))
     indexes = {kind: {row['id']: row for row in rows} for kind, rows in CATALOGS.items()}
     report = {'source': fixture['source_url'], 'validation_kind': 'published_comparison_recovery',
               'snapshot_sha256': hashlib.sha256(game_benchmarks.SNAPSHOT_PATH.read_bytes()).hexdigest(),
@@ -60,7 +60,7 @@ def main():
         report['controlled_review_rows'] = sum(row['source_url'] == fixture['source_url'] for row in observations)
     report['passed'] = len(report['cases'])
     if args.output:
-        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 

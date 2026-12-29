@@ -1,22 +1,15 @@
-"""Reviewed observations and calculated scenarios are stored separately."""
-import hashlib
-import json
-import sqlite3
+"""Reviewed observations and calculated scenarios, kept in separate tables of data/pc.db."""
 from contextlib import closing
 from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
+import sqlite3
 
-DB_PATH = Path(__file__).parent / "data/pc.db"
-KINDS = ("measurements", "graphics_measurements", "pending_measurements")
+DB_PATH = Path(__file__).parent / 'data/pc.db'
+KINDS = ('measurements', 'graphics_measurements', 'pending_measurements')
 
-def encoded(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-
-def digest(value):
-    return hashlib.sha256(encoded(value).encode()).hexdigest()
-
-def schema(db):
-    db.executescript("""
+_SCHEMA = """
     CREATE TABLE IF NOT EXISTS game_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), metadata TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS game_observations (
       kind TEXT NOT NULL, record_key TEXT NOT NULL, game TEXT, gpu_id TEXT, cpu_id TEXT,
@@ -26,51 +19,77 @@ def schema(db):
     CREATE TABLE IF NOT EXISTS game_predictions (
       cache_key TEXT PRIMARY KEY, model_revision TEXT NOT NULL, conditions TEXT NOT NULL,
       scenarios TEXT NOT NULL, calculated_at TEXT NOT NULL);
-    """)
+"""
+
+
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+
+def digest(value):
+    return hashlib.sha256(encoded(value).encode()).hexdigest()
+
+
+def _open_for_reading(path):
+    return closing(sqlite3.connect(Path(path).absolute().as_uri() + '?mode=ro', uri=True, timeout=1))
+
 
 def save_snapshot(snapshot, path=None):
+    """Replace all observations at once, or keep the previous ones if any row is invalid."""
     with closing(sqlite3.connect(path or DB_PATH, timeout=10)) as db:
-        schema(db)
+        db.executescript(_SCHEMA)
         with db:
-            db.execute("DELETE FROM game_observations")
-            for kind in KINDS:
-                for row in snapshot.get(kind, []):
-                    db.execute("INSERT OR REPLACE INTO game_observations VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                        (kind,digest(row),row.get("game"),row.get("gpu_id"),row.get("cpu_id"),
-                         row.get("resolution"),row.get("preset"),row.get("mode","native"),
-                         row.get("avg_fps"),row.get("source_url"),encoded(row)))
-            meta={k:v for k,v in snapshot.items() if k not in KINDS}
-            meta["_present_kinds"]=[k for k in KINDS if k in snapshot]
-            db.execute("INSERT OR REPLACE INTO game_snapshot VALUES (1,?)",(encoded(meta),))
+            db.execute('DELETE FROM game_observations')
+            db.executemany(
+                'INSERT OR REPLACE INTO game_observations VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                ((kind, digest(row), *map(row.get, ('game', 'gpu_id', 'cpu_id', 'resolution', 'preset')),
+                  row.get('mode', 'native'), row.get('avg_fps'), row.get('source_url'), encoded(row))
+                 for kind in KINDS for row in snapshot.get(kind, [])))
+            metadata = {key: value for key, value in snapshot.items() if key not in KINDS}
+            metadata['_present_kinds'] = [kind for kind in KINDS if kind in snapshot]
+            db.execute('INSERT OR REPLACE INTO game_snapshot VALUES (1,?)', (encoded(metadata),))
+
 
 def load_snapshot(path=None):
-    target=Path(path or DB_PATH)
-    if not target.exists(): return None
+    """Return the stored observations, or None if there are none or they cannot be read."""
+    target = Path(path or DB_PATH)
+    if not target.exists():
+        return None
     try:
-        with closing(sqlite3.connect(target.as_uri()+"?mode=ro",uri=True,timeout=1)) as db:
-            item=db.execute("SELECT metadata FROM game_snapshot WHERE id=1").fetchone()
-            if not item:return None
-            data=json.loads(item[0])
-            for kind in data.pop("_present_kinds"):
-                data[kind]=[json.loads(row[0]) for row in db.execute(
-                    "SELECT payload FROM game_observations WHERE kind=? ORDER BY rowid",(kind,))]
-            return data
-    except (sqlite3.Error,ValueError,KeyError):return None
+        with _open_for_reading(target) as db:
+            found = db.execute('SELECT metadata FROM game_snapshot WHERE id=1').fetchone()
+            if not found:
+                return None
+            snapshot = json.loads(found[0])
+            for kind in snapshot.pop('_present_kinds'):
+                rows = db.execute('SELECT payload FROM game_observations WHERE kind=? ORDER BY rowid', (kind,))
+                snapshot[kind] = [json.loads(payload) for (payload,) in rows]
+            return snapshot
+    except (sqlite3.Error, ValueError, KeyError):
+        return None
 
-def save_prediction(conditions, scenarios, revision, path=None):
-    key=digest([revision,conditions])
-    with closing(sqlite3.connect(path or DB_PATH,timeout=2)) as db:
-        schema(db)
+
+def save_predictions(predictions, revision, path=None):
+    """Store pairs of conditions and scenarios, and forget those that an older model calculated."""
+    calculated_at = datetime.now(timezone.utc).isoformat()
+    with closing(sqlite3.connect(path or DB_PATH, timeout=10)) as db:
+        db.executescript(_SCHEMA)
         with db:
-            db.execute("INSERT OR REPLACE INTO game_predictions VALUES (?,?,?,?,?)",
-                       (key,revision,encoded(conditions),encoded(scenarios),datetime.now(timezone.utc).isoformat()))
+            db.execute('DELETE FROM game_predictions WHERE model_revision<>?', (revision,))
+            db.executemany(
+                'INSERT OR REPLACE INTO game_predictions VALUES (?,?,?,?,?)',
+                ((digest([revision, conditions]), revision, encoded(conditions), encoded(scenarios), calculated_at)
+                 for conditions, scenarios in predictions))
+
 
 def read_prediction(conditions, revision, path=None):
-    target=Path(path or DB_PATH)
-    if not target.exists():return None
+    target = Path(path or DB_PATH)
+    if not target.exists():
+        return None
     try:
-        with closing(sqlite3.connect(target.as_uri()+"?mode=ro",uri=True,timeout=1)) as db:
-            row=db.execute("SELECT scenarios FROM game_predictions WHERE cache_key=?",
-                           (digest([revision,conditions]),)).fetchone()
-            return json.loads(row[0]) if row else None
-    except (sqlite3.Error,ValueError):return None
+        with _open_for_reading(target) as db:
+            found = db.execute('SELECT scenarios FROM game_predictions WHERE cache_key=?',
+                               (digest([revision, conditions]),)).fetchone()
+            return json.loads(found[0]) if found else None
+    except (sqlite3.Error, ValueError):
+        return None

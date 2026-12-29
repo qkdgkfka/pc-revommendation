@@ -37,7 +37,7 @@ class GameRefreshTests(unittest.TestCase):
             self.assertTrue(any(r["game"]==game for r in loaded),game)
 
     def test_cap_remains_game_rule_not_fabricated_measurement(self):
-        from server_fixed import game_frame_cap
+        from pcbuilder.games import game_frame_cap
         self.assertEqual(game_frame_cap("genshin_impact"),60)
         self.assertEqual(game_frame_cap("elden_ring"),60)
         self.assertIsNone(game_frame_cap("zenless_zone_zero"))

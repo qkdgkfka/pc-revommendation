@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 from graphics_estimates import graphics_scenarios
 from game_benchmarks import load_measurements
-from server_fixed import estimate_fps_bundle
+from services import estimate_fps_bundle
 from server_catalogs import GPU_CATALOG,CPU_CATALOG
 
 class GraphicsDetailsTests(unittest.TestCase):
@@ -11,7 +11,7 @@ class GraphicsDetailsTests(unittest.TestCase):
         install_rendering_fixture(self)
         self.gpu=next(g for g in GPU_CATALOG if g["id"]=="gpu_rtx5070")
         self.cpu=next(c for c in CPU_CATALOG if c["id"]=="cpu_r7_9800x3d")
-        self.fps=estimate_fps_bundle(self.gpu,self.cpu,{"gb":32},"expedition33","1440",144,"mid",["rpg"])
+        self.fps=estimate_fps_bundle(self.gpu,self.cpu,{"gb":32},"expedition33","1440",144,["rpg"])
 
     def modes(self,gpu=None):
         return {r["id"]:r for r in graphics_scenarios(gpu or self.gpu,self.cpu,
@@ -46,7 +46,7 @@ class GraphicsDetailsTests(unittest.TestCase):
             self.assertEqual(self.modes()["upscale"]["avg_fps"],74)
 
     def test_recommended_retail_sku_keeps_fps_reference_on_import(self):
-        from server_fixed import summarize_part,resolve_fps_part
+        from services import summarize_part,resolve_fps_part
         from unittest.mock import patch
         retail={**self.gpu,"id":"compuzone_gpu_example","performance_ref_id":self.gpu["id"]}
         with patch("pcbuilder.database.db_lookup_price_info",return_value=None):
