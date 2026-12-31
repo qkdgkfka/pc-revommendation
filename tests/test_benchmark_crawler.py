@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import crawl_game_benchmarks as crawler
-from downloads import Download
+from pcbuilder.common.downloads import Download
 
 
 class BenchmarkCrawlerTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class BenchmarkCrawlerTests(unittest.TestCase):
             self.assertTrue(row["source_url"].startswith("https://"))
             self.assertTrue(row["chart_url"])
             self.assertEqual(len(row["evidence_sha256"]), 64)
-            from server_catalogs import CPU_CATALOG
+            from pcbuilder.catalogs.part_catalog import CPU_CATALOG
             self.assertIn(row["cpu_id"], {cpu["id"] for cpu in CPU_CATALOG})
             self.assertFalse(row["ray_tracing"])
             self.assertFalse(row["frame_generation"])

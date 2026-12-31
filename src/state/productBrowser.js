@@ -1,11 +1,26 @@
-import {
-  BUILDER_META,
-  withPartType,
-  uniqueProducts,
-  gpuSeriesToken,
-  marketName,
-} from "../domain/products.js";
+import { gpuSeriesToken } from "../domain/gpuModels.js";
+import { BUILDER_META, uniqueProducts, withPartType } from "../domain/parts.js";
+import { marketName } from "../domain/urls.js";
 import { RequestError, errorMessage, runRequest } from "./requests.js";
+
+const PAGE_SIZE = 50;
+const GRAPHICS_CRITERIA = ["series", "model", "maker", "vendor", "vram"];
+
+/** What went wrong at the shops themselves, although the server answered. */
+function shopError(data, source) {
+  if (data.status !== "unavailable") return { error: "", errorKind: "" };
+  return data.error_kind === "timeout"
+    ? {
+        error: errorMessage(new RequestError("timeout", "")),
+        errorKind: "timeout",
+      }
+    : {
+        error: `${marketName(source)} 검색에 연결하지 못했습니다.`,
+        errorKind: "upstream",
+      };
+}
+
+/** The product lists of the shops, one for each kind of part. */
 export function createProductBrowser({
   getState,
   publish,
@@ -13,52 +28,96 @@ export function createProductBrowser({
   domain,
   requests,
   json,
-  timeout,
+  timeout = 30000,
 }) {
-  const patchBrowse = (type, patch, extra = {}) =>
+  function patchBrowse(type, patch, extra = {}) {
+    const { browse } = getState();
     publish({
       ...extra,
-      browse: {
-        ...getState().browse,
-        [type]: { ...(getState().browse[type] || {}), ...patch },
-      },
+      browse: { ...browse, [type]: { ...browse[type], ...patch } },
     });
-  function loadProducts(type = getState().builderPart, opts = {}) {
-    if (!BUILDER_META[type]) return Promise.resolve();
-    const query = String(opts.query ?? getState().productQuery).trim(),
-      source = opts.source || getState().productSource;
-    const requestKey = domain().builderSearchKey(type, query, source),
-      browse = getState().browse[type] || {};
-    const append = Boolean(
-      opts.append && browse.loaded && browse.requestKey === requestKey,
-    );
-    if (append && !browse.hasMore) return Promise.resolve();
-    const page = append ? Math.max(1, Number(browse.page || 0) + 1) : 1;
+  }
+
+  function searchParams(type, { query, source, page, cursor, refresh }) {
+    const { productSort, builderFilters } = getState();
     const params = new URLSearchParams({
       type,
       query,
       source,
-      page: String(page),
-      limit: "50",
-      sort: getState().productSort || "popular",
+      page,
+      limit: PAGE_SIZE,
+      sort: productSort || "popular",
     });
-    if (append && browse.cursor) params.set("cursor", browse.cursor);
-    if (type !== "gpu")
-      params.set(
-        "filters",
-        JSON.stringify(getState().builderFilters[type] || {}),
-      );
-    else
-      ["series", "model", "maker", "vendor", "vram"].forEach((key) => {
+    if (cursor) params.set("cursor", cursor);
+    if (type === "gpu")
+      for (const key of GRAPHICS_CRITERIA) {
         const values = domain().filterValues(type, key);
         if (values.length) params.set(key, values.join(","));
-      });
-    if (opts.force) params.set("refresh", "1");
+      }
+    else params.set("filters", JSON.stringify(builderFilters[type] || {}));
+    if (refresh) params.set("refresh", "1");
+    return params;
+  }
+
+  /** Search the shops for the current choices; `append` adds the next page of the same search. */
+  function loadProducts(type = getState().builderPart, options = {}) {
+    if (!BUILDER_META[type]) return Promise.resolve();
+    const state = getState();
+    const query = String(options.query ?? state.productQuery).trim();
+    const source = options.source || state.productSource;
+    const requestKey = domain().builderSearchKey(type, query, source);
+    const shown = state.browse[type] || {};
+    const append = Boolean(
+      options.append && shown.loaded && shown.requestKey === requestKey,
+    );
+    if (append && !shown.hasMore) return Promise.resolve();
+    const page = append ? Math.max(1, Number(shown.page || 0) + 1) : 1;
+    const params = searchParams(type, {
+      query,
+      source,
+      page,
+      cursor: append && shown.cursor,
+      refresh: options.force,
+    });
+    const emptied = append ? {} : { items: [], loaded: false, hasMore: false };
+
+    function showPage(data) {
+      const items = withPartType(data.items, type);
+      const earlier =
+        append && !data.reset ? getState().browse[type]?.items || [] : [];
+      const facets = type !== "gpu" && data.facets;
+      patchBrowse(
+        type,
+        {
+          items: uniqueProducts([...earlier, ...items]),
+          page: data.reset ? 1 : page,
+          cursor: data.cursor || "",
+          requestKey,
+          query,
+          requestedSource: source,
+          hasMore: Boolean(data.has_more),
+          partial: Boolean(data.partial),
+          total: data.total == null ? null : Number(data.total),
+          status: data.status || (items.length ? "live" : "empty"),
+          sourceStatus: data.source_status || {},
+          source,
+          sortLabel: data.sort_label || "검색처 기본순",
+          loaded: true,
+          loadedAt: Date.now(),
+          loading: false,
+          ...shopError(data, source),
+        },
+        facets
+          ? { productFacets: { ...getState().productFacets, [type]: facets } }
+          : {},
+      );
+    }
+
     const entry = requests.start(
-      "products:" + type,
+      `products:${type}`,
       params.toString(),
-      (signal) => json("/api/products?" + params, signal),
-      timeout ?? 30000,
+      (signal) => json(`/api/products?${params}`, signal),
+      timeout,
     );
     return runRequest(entry, {
       onStart: () =>
@@ -67,155 +126,89 @@ export function createProductBrowser({
           error: "",
           errorKind: "",
           pendingKey: requestKey,
-          ...(!append ? { items: [], loaded: false, hasMore: false } : {}),
+          ...emptied,
         }),
-      onSuccess: (data) => {
-        const items = withPartType(data.items || [], type),
-          unavailable = data.status === "unavailable";
-        patchBrowse(
-          type,
-          {
-            items:
-              append && !data.reset
-                ? uniqueProducts([
-                    ...(getState().browse[type]?.items || []),
-                    ...items,
-                  ])
-                : uniqueProducts(items),
-            page: data.reset ? 1 : page,
-            cursor: data.cursor || "",
-            requestKey,
-            query,
-            requestedSource: source,
-            hasMore: Boolean(data.has_more),
-            partial: Boolean(data.partial),
-            total: data.total == null ? null : Number(data.total),
-            status: data.status || (items.length ? "live" : "empty"),
-            sourceStatus: data.source_status || {},
-            source,
-            sortLabel: data.sort_label || "검색처 기본순",
-            loaded: true,
-            loadedAt: Date.now(),
-            error: unavailable
-              ? data.error_kind === "timeout"
-                ? errorMessage(new RequestError("timeout", ""))
-                : `${marketName(source)} 검색에 연결하지 못했습니다.`
-              : "",
-            errorKind: unavailable
-              ? data.error_kind === "timeout"
-                ? "timeout"
-                : "upstream"
-              : "",
-            loading: false,
-          },
-          data.facets && type !== "gpu"
-            ? {
-                productFacets: {
-                  ...getState().productFacets,
-                  [type]: data.facets,
-                },
-              }
-            : {},
-        );
-      },
+      onSuccess: showPage,
       onError: (error) =>
         patchBrowse(type, {
           loading: false,
           error: errorMessage(error),
           errorKind: error.kind || "upstream",
-          ...(!append
-            ? {
-                items: [],
-                loaded: false,
-                status: "unavailable",
-                hasMore: false,
-              }
-            : {}),
+          ...emptied,
+          ...(!append && { status: "unavailable" }),
         }),
     });
   }
+
+  /** Go to another kind of part. Each kind keeps its own search text. */
   function setPart(type) {
     if (!BUILDER_META[type]) return;
-    if (type === getState().builderPart) {
-      void loadProducts(type);
-      return;
-    }
-    const previous = getState().builderPart,
-      productQueries = {
-        ...getState().productQueries,
-        [previous]: getState().productQuery,
-      },
-      productDrafts = {
-        ...getState().productDrafts,
-        [previous]: getState().productDraft,
+    const state = getState();
+    const previous = state.builderPart;
+    if (type !== previous) {
+      const queries = {
+        ...state.productQueries,
+        [previous]: state.productQuery,
       };
-    requests.cancel("products:" + previous);
-    if (getState().browse[previous]?.loading)
-      patchBrowse(previous, { loading: false });
+      const drafts = { ...state.productDrafts, [previous]: state.productDraft };
+      requests.cancel(`products:${previous}`);
+      if (state.browse[previous]?.loading)
+        patchBrowse(previous, { loading: false });
+      update({
+        builderPart: type,
+        productQueries: queries,
+        productDrafts: drafts,
+        productQuery: queries[type] || "",
+        productDraft: drafts[type] ?? queries[type] ?? "",
+      });
+    }
+    void loadProducts(type);
+  }
+
+  function setFilters(type, filters, extra = {}) {
+    const { builderFilters } = getState();
     update({
-      builderPart: type,
-      productQueries,
-      productDrafts,
-      productQuery: productQueries[type] || "",
-      productDraft: productDrafts[type] ?? productQueries[type] ?? "",
+      builderFilters: { ...builderFilters, [type]: filters },
+      ...extra,
     });
     void loadProducts(type);
   }
+  const chosenFilters = (type) => getState().builderFilters[type];
+
   function toggleFilter(type, key, value) {
-    const current = new Set(domain().filterValues(type, key)),
-      v = String(value);
-    current.has(v) ? current.delete(v) : current.add(v);
-    update({
-      builderFilters: {
-        ...getState().builderFilters,
-        [type]: {
-          ...(getState().builderFilters[type] || {}),
-          [key]: [...current],
-        },
-      },
-      ...(type === "gpu" && key === "maker"
-        ? { csGpuMakers: [...current] }
-        : {}),
-    });
-    void loadProducts(type);
+    const option = String(value);
+    const current = domain().filterValues(type, key);
+    const values = current.includes(option)
+      ? current.filter((other) => other !== option)
+      : [...current, option];
+    setFilters(
+      type,
+      { ...chosenFilters(type), [key]: values },
+      type === "gpu" && key === "maker" ? { csGpuMakers: values } : {},
+    );
   }
+
   function selectGpuSeries(label) {
     if (getState().builderPart !== "gpu") return;
-    update({
-      builderFilters: {
-        ...getState().builderFilters,
-        gpu: {
-          ...(getState().builderFilters.gpu || {}),
-          series: [label.replace(/\s+Series$/i, "")],
-          model: [],
-        },
-      },
+    setFilters("gpu", {
+      ...chosenFilters("gpu"),
+      series: [label.replace(/\s+Series$/i, "")],
+      model: [],
     });
-    void loadProducts("gpu");
   }
-  function selectGpuModel(model) {
-    update({
-      builderFilters: {
-        ...getState().builderFilters,
-        gpu: {
-          ...(getState().builderFilters.gpu || {}),
-          model: [model],
-          series: [gpuSeriesToken({ chipset: model })],
-        },
-      },
+
+  const selectGpuModel = (model) =>
+    setFilters("gpu", {
+      ...chosenFilters("gpu"),
+      model: [model],
+      series: [gpuSeriesToken({ chipset: model })],
     });
-    void loadProducts("gpu");
-  }
+
   function resetFilters() {
-    update({
-      builderFilters: {
-        ...getState().builderFilters,
-        [getState().builderPart]: {},
-      },
-      ...(getState().builderPart === "gpu" ? { csGpuMakers: [] } : {}),
-    });
-    void loadProducts();
+    const type = getState().builderPart;
+    setFilters(type, {}, type === "gpu" ? { csGpuMakers: [] } : {});
   }
+
   return {
     loadProducts,
     setPart,

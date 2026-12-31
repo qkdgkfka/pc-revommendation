@@ -8,7 +8,7 @@ import {
   pointsWithin,
   priceVerdict,
 } from "../../domain/priceTrend.js";
-import { money } from "../../domain/products.js";
+import { money } from "../../domain/prices.js";
 import { SegmentedControl } from "../Controls.jsx";
 import PriceChart from "./PriceChart.jsx";
 import PriceVerdict from "./PriceVerdict.jsx";

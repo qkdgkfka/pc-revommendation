@@ -1,4 +1,4 @@
-export const GPUS_NVIDIA = [
+const GPUS_NVIDIA = [
   {
     id: "gpu_4090",
     name: "NVIDIA RTX 4090",
@@ -140,7 +140,7 @@ export const GPUS_NVIDIA = [
     brand: "nvidia",
   },
 ];
-export const GPUS_AMD = [
+const GPUS_AMD = [
   {
     id: "gpu_rx7900xtx",
     name: "AMD RX 7900 XTX",
@@ -256,9 +256,9 @@ export const GPUS_AMD = [
     brand: "amd",
   },
 ];
-export const GPUS_ALL = [...GPUS_NVIDIA, ...GPUS_AMD];
+const GPUS_ALL = [...GPUS_NVIDIA, ...GPUS_AMD];
 
-export const CPUS = [
+const CPUS = [
   {
     id: "cpu_i9_14900k",
     name: "Intel Core i9-14900K",
@@ -400,7 +400,7 @@ export const CPUS = [
     tdp: 65,
   },
 ];
-export const RAMS = [
+const RAMS = [
   {
     id: "ram8",
     name: "Samsung 8GB DDR4 3200",
@@ -462,7 +462,7 @@ export const RAMS = [
     speed: 6000,
   },
 ];
-export const MBS = [
+const MBS = [
   {
     id: "mb_b550",
     name: "B550 ATX",
@@ -504,13 +504,13 @@ export const MBS = [
     brand: "MSI",
   },
 ];
-export const STORAGES = [
+const STORAGES = [
   { id: "nvme512", name: "NVMe SSD 512GB", price: 65000 },
   { id: "nvme1tb", name: "NVMe SSD 1TB", price: 120000 },
   { id: "nvme2tb", name: "NVMe SSD 2TB", price: 240000 },
   { id: "nvme4tb", name: "NVMe SSD 4TB", price: 480000 },
 ];
-export const HDDS = [
+const HDDS = [
   {
     id: "hdd_none",
     name: "HDD 추가 안 함",
@@ -552,7 +552,7 @@ export const HDDS = [
     rpm: 7200,
   },
 ];
-export const PSUS = [
+const PSUS = [
   {
     id: "psu_650",
     name: "Micronics 650W 80+ Bronze",
@@ -589,7 +589,7 @@ export const PSUS = [
     watt: 1200,
   },
 ];
-export const CASES = [
+const CASES = [
   {
     id: "case_none",
     name: "케이스 직접 선택",
@@ -631,7 +631,7 @@ export const CASES = [
     color: "Black",
   },
 ];
-export const SOFTWARES = [
+const SOFTWARES = [
   {
     id: "sw_none",
     name: "소프트웨어 추가 안 함",

@@ -33,24 +33,4 @@
   --font:
     Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR",
     sans-serif;
-  --mono: var(--font);
-  /* Compatibility aliases for shared charts and product details. */
-  --bg: var(--pc-bg);
-  --card: var(--pc-surface);
-  --accent: var(--pc-blue);
-  --acc-lt: var(--pc-blue-soft);
-  --acc-dk: var(--pc-blue-hover);
-  --muted: var(--pc-muted);
-  --border: var(--pc-line);
-  --shadow: var(--pc-shadow);
-  --shadow-lg: var(--pc-shadow-popover);
-  --radius: var(--pc-radius);
-  --rsm: var(--pc-radius-sm);
-  --low-c: var(--pc-blue);
-  --mid-c: var(--pc-blue);
-  --high-c: var(--pc-blue);
-  --wb-great: var(--pc-success);
-  --wb-good: var(--pc-blue);
-  --wb-ok: var(--pc-warning);
-  --wb-poor: var(--pc-danger);
 }

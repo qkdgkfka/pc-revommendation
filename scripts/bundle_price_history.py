@@ -7,8 +7,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atomic_files import write_atomically  # noqa: E402
-from price_history import BUNDLED_NAME, recorded_prices  # noqa: E402
+from pcbuilder.common.files import write_atomically  # noqa: E402
+from pcbuilder.shops.price_history import BUNDLED_NAME, recorded_prices  # noqa: E402
 
 
 def read_bundle(path):

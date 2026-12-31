@@ -1,18 +1,13 @@
 import React from "react";
-import {
-  money,
-  effectivePrice,
-  priceProvenance,
-  displayName,
-  fullProductName,
-  partUrl,
-} from "../../domain/products.js";
-import { Icon } from "../Controls.jsx";
-import { ProductImage } from "../ProductImage.jsx";
+import { displayName, fullProductName } from "../../domain/names.js";
+import { effectivePrice, money, priceProvenance } from "../../domain/prices.js";
+import { Icon, ShopLink } from "../Controls.jsx";
 import PartPreview from "../PartPreview.jsx";
+import { ProductImage } from "../ProductImage.jsx";
 
 export default function RecommendationPart({ part, type, label }) {
   if (!part?.name && !part?.product_name) return null;
+  const price = effectivePrice(part);
   const provenance = priceProvenance(part);
   return (
     <PartPreview part={part} type={type}>
@@ -23,25 +18,18 @@ export default function RecommendationPart({ part, type, label }) {
         <ProductImage part={part} type={type} />
         <span className="part-name">
           <span className="part-title" title={fullProductName(part)}>
-            <a
-              className="part-link"
-              href={partUrl(part)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <ShopLink part={part} className="part-link">
               {displayName(part)}
-            </a>
+            </ShopLink>
           </span>
           {provenance.text && (
-            <span className={"price-provenance " + provenance.status}>
+            <span className={`price-provenance ${provenance.status}`}>
               {provenance.text}
             </span>
           )}
         </span>
         <span className="part-price">
-          {effectivePrice(part) != null
-            ? money(effectivePrice(part))
-            : "가격 미확인"}
+          {price == null ? "가격 미확인" : money(price)}
         </span>
       </div>
     </PartPreview>

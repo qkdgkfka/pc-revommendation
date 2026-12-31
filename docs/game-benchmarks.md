@@ -53,10 +53,10 @@ SELECT conditions, scenarios, calculated_at FROM game_predictions ORDER BY calcu
 ```
 
 ## 주요 파일
-수집: `scripts/refresh_game_data.py`, `scripts/reviewed_game_sources.py`, `scripts/refresh_game_icons.py`
-저장: `game_database.py`, `scripts/precompute_game_predictions.py`
-예측: `game_benchmarks.py`, `graphics_estimates.py`, `server_fixed.py`
-UI: `graphics_details.js`, `game_picker.js`, `app.js`, `index.html`, `styles.css`, `server_catalogs.py`
+- 수집: `scripts/refresh_game_data.py`, `scripts/game_sources.py`, `scripts/refresh_game_icons.py`
+- 저장: `pcbuilder/performance/game_database.py`, `scripts/precompute_game_predictions.py`
+- 예측: `pcbuilder/performance/`의 `game_benchmarks.py`, `graphics_estimates.py`, `fps.py`
+- 화면: `src/components/GraphicsDetails.jsx`, `src/components/GamePicker.jsx`, 게임 목록 응답: `pcbuilder/web/catalog.py`
 
 ## 근거 URL
 - https://www.back2gaming.com/review/nvidia-geforce-rtx-5070-founders-edition/
@@ -76,5 +76,5 @@ UI: `graphics_details.js`, `game_picker.js`, `app.js`, `index.html`, `styles.css
 - 기존 datetime.utcnow 사용의 폐기 예정 경고는 남아 있습니다.
 - 상세 브라우저 결과: `artifacts/game-ui-verification.json`.
 
-재실행 가능한 브라우저 점검: `node tests/browser_game_details.cjs` (Playwright 필요).
-`QA_URL`, `QA_OUTPUT`, `CHROME_PATH` 환경변수로 서버·결과 폴더·Chrome 경로를 지정할 수 있습니다.
+재실행 가능한 브라우저 점검: `node tests/rendering.browser.mjs` (Playwright와 Chrome 필요).
+`FRONTEND_URL` 환경변수로 서버 주소를 지정할 수 있습니다.

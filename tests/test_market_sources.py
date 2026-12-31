@@ -119,9 +119,9 @@ class MarketplaceParserTests(unittest.TestCase):
         self.assertEqual(850, psu['watt'])
 
     def test_danawa_browse_url_uses_canonical_root_and_honest_bot_header(self):
-        from downloads import AllowedRedirects
-        from pcbuilder import retail, runtime
-        from url_safety import retailer_url
+        from pcbuilder.common.downloads import AllowedRedirects
+        from pcbuilder.shops import retail
+        from pcbuilder.common.url_safety import retailer_url
         from urllib.request import Request
         self.assertTrue(retail.danawa_browse_url('파워서플라이', 1, 40).startswith('https://search.danawa.com/?'))
         self.assertNotIn('Chrome/', retail._HEADERS['danawa']['User-Agent'])

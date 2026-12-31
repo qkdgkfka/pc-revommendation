@@ -4,14 +4,15 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from game_database import digest, save_predictions
-from graphics_estimates import feature_support, graphics_measurements
-from pcbuilder import frame_rate_model
-from pcbuilder.fps import attach_graphics_modes, estimate_batch, estimate_fps_bundle
-from ray_tracing_estimates import rt_data
-import rendering_model
-from rendering_calibration import calibration_data
-from server_catalogs import CPU_CATALOG, GAME_OPTIONS, GPU_CATALOG
+from pcbuilder.performance.game_database import digest, save_predictions
+from pcbuilder.performance.graphics_estimates import feature_support, graphics_measurements
+from pcbuilder.performance import frame_rate_model
+from pcbuilder.performance.fps import attach_graphics_modes, estimate_batch, estimate_fps_bundle
+from pcbuilder.performance.ray_tracing_estimates import rt_data
+from pcbuilder.performance import rendering_model
+from pcbuilder.performance.rendering_calibration import calibration_data
+from pcbuilder.catalogs.game_catalog import GAME_OPTIONS
+from pcbuilder.catalogs.part_catalog import CPU_CATALOG, GPU_CATALOG
 
 MODEL = 'graphics-v6-learned-rendering'
 RESOLUTIONS = ('1080', '1440', '2160')

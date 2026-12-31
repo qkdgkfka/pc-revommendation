@@ -5,12 +5,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import crawl_game_benchmarks as crawler
-import rendering_calibration as calibration
-from downloads import Download
-from graphics_estimates import graphics_scenarios
-from pcbuilder import fps as fps_service
 from scripts import refresh_rendering_calibration as refresh
+
+import crawl_game_benchmarks as crawler
+from pcbuilder.common.downloads import Download
+from pcbuilder.performance import fps as fps_service, rendering_calibration as calibration
+from pcbuilder.performance.graphics_estimates import graphics_scenarios
 
 
 def paired_row(**changes):
@@ -32,7 +32,7 @@ class RenderingRuntimeTests(unittest.TestCase):
                 'upscale_calibration': [paired_row()],
                 'fsr_support': {'starfield': {'fsr': True, 'fg': True, 'version': 'FSR 3'}}}), encoding='utf-8')
             with patch.object(calibration, 'CALIBRATION_PATH', path, create=True), \
-                 patch('game_database.load_snapshot', return_value={'measurements': []}):
+                 patch('pcbuilder.performance.game_database.load_snapshot', return_value={'measurements': []}):
                 calibration.calibration_data.cache_clear()
                 data = calibration.calibration_data()
                 self.assertEqual(data['fg_calibration'][0]['display_fps'], 96.2)
@@ -42,13 +42,13 @@ class RenderingRuntimeTests(unittest.TestCase):
         common = dict(game='expedition33', gpu_id='gpu_rtx5070', cpu_id='cpu_r7_9800x3d',
                       resolution='1440', preset='high', source_url='https://review.example/chart',
                       evidence_sha256='b' * 64, ray_tracing=False)
-        snapshot = {'measurements': [dict(common, avg_fps=47.6, upscaling='native', frame_generation=False)],
+        snapshot = {'measurements': [dict(common, avg_fps=50, upscaling='native', frame_generation=False)],
                     'graphics_measurements': [dict(common, avg_fps=74, mode='upscale',
                                                   generated=False, upscaling='DLSS Quality')]}
         with patch.object(calibration, 'CALIBRATION_PATH', Path('/missing-rendering.json'), create=True), \
-             patch('game_database.load_snapshot', return_value=snapshot):
+             patch('pcbuilder.performance.game_database.load_snapshot', return_value=snapshot):
             calibration.calibration_data.cache_clear()
-            result = calibration.upscale_prediction(47.6, {'id': 'gpu_rtx5070'},
+            result = calibration.upscale_prediction(50, {'id': 'gpu_rtx5070'},
                                                      'expedition33', '1440', 'DLSS', {})
         self.assertIsNotNone(result)
         self.assertAlmostEqual(result[0], 74)
@@ -72,7 +72,7 @@ class RenderingRuntimeTests(unittest.TestCase):
         second = dict(paired_row(), technology_version='FSR 2', native_fps=50, upscale_fps=75)
         third = dict(paired_row(), technology_version='FSR 3', native_fps=50, upscale_fps=80)
         with patch.object(calibration, 'CALIBRATION_PATH', Path('/missing-rendering.json')), \
-             patch('game_database.load_snapshot', return_value={'upscale_calibration': [second, third]}):
+             patch('pcbuilder.performance.game_database.load_snapshot', return_value={'upscale_calibration': [second, third]}):
             calibration.calibration_data.cache_clear()
             result = calibration.upscale_prediction(50, {'id': 'gpu_rx7800xt'}, 'starfield', '2160', 'FSR', {}, version='FSR 2')
         self.assertIsNotNone(result)
@@ -84,9 +84,9 @@ class RenderingRuntimeTests(unittest.TestCase):
         data = {'upscale_calibration': [dict(paired_row(), technology_version='FSR 3')],
                 'fg_calibration': [dict(paired_row(), technology_version='FSR 4')],
                 'fsr_support': {'starfield': {'fsr': True, 'fg': True, 'version': 'FSR 3'}}}
-        with patch('rendering_calibration.calibration_data', return_value=data), \
-             patch('rendering_model.load_model', return_value=None), \
-             patch('graphics_estimates.calibration_data', return_value=data):
+        with patch('pcbuilder.performance.rendering_calibration.calibration_data', return_value=data), \
+             patch('pcbuilder.performance.rendering_model.load_model', return_value=None), \
+             patch('pcbuilder.performance.graphics_estimates.calibration_data', return_value=data):
             rows = {r['id']: r for r in graphics_scenarios({'id': 'gpu_rx7800xt'}, {}, 'starfield', '2160', native, lambda _: 40)}
         self.assertNotIn('fg2', rows)
         self.assertEqual(rows['fg2_unavailable']['unavailable_reason'], 'missing_evidence')
@@ -119,11 +119,11 @@ class RenderingRuntimeTests(unittest.TestCase):
         native = {'fps_by_option': {'high': 60}, 'fps_range_by_option': {'high': {'min': 50, 'max': 70}},
                   'fps_source': 'benchmark_calibrated', 'bottleneck': {}}
         empty = {'upscale_calibration': [], 'fg_calibration': [], 'fsr_support': {}}
-        with patch('rendering_calibration.calibration_data', return_value=empty), \
-             patch('graphics_estimates.calibration_data', return_value=empty), \
-             patch('graphics_estimates.graphics_measurements', return_value=()), \
-             patch('rendering_model.load_model', return_value=None), \
-             patch('graphics_estimates.feature_support', return_value={'starfield': {'dlss': True, 'fg': True, 'mfg': True}}):
+        with patch('pcbuilder.performance.rendering_calibration.calibration_data', return_value=empty), \
+             patch('pcbuilder.performance.graphics_estimates.calibration_data', return_value=empty), \
+             patch('pcbuilder.performance.graphics_estimates.graphics_measurements', return_value=()), \
+             patch('pcbuilder.performance.rendering_model.load_model', return_value=None), \
+             patch('pcbuilder.performance.graphics_estimates.feature_support', return_value={'starfield': {'dlss': True, 'fg': True, 'mfg': True}}):
             rows = {r['id']: r for r in graphics_scenarios({'id': 'gpu_rtx5070'}, {}, 'starfield', '1440', native, lambda _: 60)}
         self.assertEqual(rows['upscale_unavailable']['unavailable_reason'], 'missing_evidence')
 
@@ -132,8 +132,8 @@ class RenderingRuntimeTests(unittest.TestCase):
                   'fps_source': 'benchmark_calibrated', 'bottleneck': {}}
         data = {'upscale_calibration': [paired_row()], 'fg_calibration': [],
                 'fsr_support': {'dota2': {'fsr': True, 'fg': False, 'version': 'FSR 1'}}}
-        with patch('rendering_calibration.calibration_data', return_value=data), \
-             patch('graphics_estimates.calibration_data', return_value=data):
+        with patch('pcbuilder.performance.rendering_calibration.calibration_data', return_value=data), \
+             patch('pcbuilder.performance.graphics_estimates.calibration_data', return_value=data):
             rows = {r['id']: r for r in graphics_scenarios({'id': 'gpu_rx7800xt'}, {}, 'dota2', '2160', native, lambda _: 60)}
         self.assertNotIn('upscale', rows)
         self.assertEqual(rows['upscale_unavailable']['unavailable_reason'], 'missing_evidence')

@@ -18,8 +18,8 @@ def timed(action):
 
 def measure(project, iterations):
     sys.path.insert(0, str(project))
-    from pcbuilder.catalog import catalog_response
-    from pcbuilder.database import load_db_cache
+    from pcbuilder.web.catalog import catalog_response
+    from pcbuilder.prices.database import load_db_cache
 
     load_db_cache()
     catalog, first = timed(lambda: catalog_response(compact=True))

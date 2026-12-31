@@ -1,22 +1,21 @@
 import React from "react";
-import { nonNegativeNumber } from "../domain/numbers.js";
-const display = (value) => {
+import { nonNegativeNumber, oneDecimal } from "../domain/numbers.js";
+import "./graphics-details.css";
+
+const MODES = ["upscale", "fg2", "mfg4"];
+
+function display(value) {
   const number = nonNegativeNumber(value);
-  return number === null
-    ? "—"
-    : number.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
-};
+  return number === null ? "—" : oneDecimal(number);
+}
+
 /** Loaded only after the user expands graphics details. */
 export default function GraphicsDetails({ fps, id }) {
-  const rows = (fps.graphics_modes || []).filter(
-    (row) => row.supported && ["upscale", "fg2", "mfg4"].includes(row.id),
-  );
-  const unavailable = (fps.graphics_modes || []).filter(
+  const modes = fps.graphics_modes || [];
+  const rows = modes.filter((row) => row.supported && MODES.includes(row.id));
+  const unavailable = modes.filter(
     (row) =>
-      !row.supported &&
-      ["upscale_unavailable", "fg2_unavailable", "mfg4_unavailable"].includes(
-        row.id,
-      ),
+      !row.supported && MODES.some((mode) => row.id === `${mode}_unavailable`),
   );
   return (
     <div id={id} className="graphics-panel">

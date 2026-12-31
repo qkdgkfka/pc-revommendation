@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from graphics_estimates import graphics_scenarios
+from pcbuilder.performance.graphics_estimates import graphics_scenarios
 
 
 class RayTracingTests(unittest.TestCase):
@@ -59,13 +59,13 @@ class RayTracingTests(unittest.TestCase):
         self.assertLessEqual(row['low1_fps'], 20)
 
     def test_invalid_or_mixed_mode_evidence_is_rejected(self):
-        from ray_tracing_estimates import rt_data
+        from pcbuilder.performance.ray_tracing_estimates import rt_data
         original = next(r for r in rt_data()['pairs'] if r['game'] == 'cyberpunk2077'
                         and r['gpu_id'] == 'gpu_rtx5070' and r['resolution'] == '1440')
         for change in ({'rt_fps': float('nan')}, {'rt_fps': True}, {'rt_fps': -1},
                        {'frame_generation': True}, {'upscaling': 'DLSS Quality'},
                        {'resolution': '2160'}, {'ray_tracing': False}):
-            with self.subTest(change=change), patch('ray_tracing_estimates.rt_data',
+            with self.subTest(change=change), patch('pcbuilder.performance.ray_tracing_estimates.rt_data',
                 return_value={'support': {'cyberpunk2077': 'Cyberpunk 2077'},
                               'pairs': [{**original, **change}]}):
                 self.assertFalse(self.scenario()['supported'])

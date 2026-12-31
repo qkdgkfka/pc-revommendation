@@ -145,6 +145,30 @@ test("a price that lasts longer than a week is a price and not an offer", () => 
   assert.ok(points.every(({ offer, between }) => !offer && !between));
 });
 
+test("discounts for Seollal do not count for the average, a lasting change does", () => {
+  const average = (prices) => {
+    const points = priceRecord({}, recorded(prices));
+    return priceTrend(points, points.at(-1).day).average;
+  };
+  const around = { "2027-01-05": 100, "2027-01-20": 100 };
+  const sale = { "2027-01-26": 90, "2027-02-02": 88, "2027-02-08": 90 };
+  near(average({ ...around, ...sale, "2027-02-20": 100 }), 100);
+  // While the sale lasts, the price now is compared with the usual one.
+  near(average({ ...around, ...sale }), 100);
+  assert.ok(average({ ...around, ...sale, "2027-02-20": 90 }) < 97);
+  assert.ok(average({ ...around, "2027-02-02": 98, "2027-02-20": 100 }) < 100);
+  // The same prices in another month are ordinary ones.
+  assert.ok(
+    average({
+      "2027-04-05": 100,
+      "2027-04-20": 100,
+      "2027-04-26": 90,
+      "2027-05-02": 88,
+      "2027-05-08": 90,
+      "2027-05-20": 100,
+    }) < 98,
+  );
+});
 test("many prices of one week do not outweigh the other weeks", () => {
   // Each price stands for the days around it, up to a week on either side.
   near(priceTrend(record({ 100: 100, 0: 200 }), TODAY).average, 150);
@@ -461,6 +485,11 @@ test("a recommended build shows the added up prices of all its parts", (context)
     danawa_cpu_2: { points: points(330000) },
   });
   assert.match(html, /aria-label="전체 가격 추이"/);
+  assert.match(html, /<h5>가격 추이<\/h5>/);
+  assert.match(
+    html,
+    /부품 전체 합계 <b>₩1,200,000<\/b> · 평균 <b>₩[\d,]+<\/b>/,
+  );
   assert.match(html, /지금 사기 좋은 가격/);
   assert.match(html, /9월 14일 이후 평균 ₩[\d,]+보다 [\d.]+% 싸요/);
   assert.match(html, /aria-valuetext="12월 31일 ₩1,200,000, 평균보다/);

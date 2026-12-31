@@ -60,7 +60,7 @@ Vite의 API 프록시는 4000번을 사용합니다. 개발 화면에서 새로 
 - **UX 편의성**: 목록, 구성품, 추천 결과 등에서 부품에 마우스를 올리면 제품 썸네일 이미지를 즉시 확인할 수 있습니다.
 
 ### 2. 스마트 PC 추천 시스템
-- **목적 맞춤형 추천**: 선택한 게임, 해상도, 목표 FPS 또는 작업 용도를 분석해 최적의 조합을 제안합니다. (Steam 하드웨어 설문의 데스크톱 GPU 사용 비율을 보조 점수로 사용합니다)
+- **목적 맞춤형 추천**: 선택한 게임, 해상도, 목표 FPS 또는 작업 용도를 분석해 최적의 조합을 제안합니다.
 - **철저한 호환성 검증**: CPU 세대와 메인보드 칩셋의 지원표, 소켓, BIOS 업데이트 필요 여부, 전원부, RAM 규격을 검사하고 근거를 화면에 표시합니다. [판정 기준](docs/compatibility.md)
 - **구성에 맞춘 파워**: CPU 최대 전력과 그래픽카드 보드 전력으로 필요한 출력을 계산하고, 그래픽카드 커넥터에 바로 연결되는 파워를 고릅니다. [계산 방법](docs/psu-recommendations.md)
 - **합리적 예산 분배**: 예산 내 구성이 불가능할 경우 예산을 살짝 초과하더라도 **가장 합리적인 최소 호환 구성**을 찾아 제시하며, LOW → MID → HIGH의 가격·성능 역전을 막아줍니다.
@@ -86,11 +86,12 @@ python3 scripts/refresh_product_catalog.py --pages 5 --source all
 # 이때 확인한 가격은 가격 추이에도 기록됩니다. 프로젝트에 포함할 때만 실행하세요.
 python3 scripts/bundle_price_history.py
 
-# 3. Steam 하드웨어 통계 갱신
+# 3. Steam 하드웨어 통계 갱신 (참고 자료이며 서버는 읽지 않습니다)
 python3 steam_hardware.py
 
-# 4. GPU 계층 표 및 벤치마크 갱신 (Tom's Hardware)
-python3 crawl_data.py crawl
+# 4. 기준 부품의 다나와 가격 저장, 직접 정리한 벤치마크 CSV 가져오기
+python3 crawl_data.py crawl-prices --limit 10
+python3 crawl_data.py import-csv measurements.csv
 
 # 5. 게임별 FPS 벤치마크 갱신
 python3 crawl_game_benchmarks.py
@@ -129,15 +130,41 @@ CPU·GPU 병목은 동일 조건의 실측 구성 비교를 우선 사용합니�
 
 ## 코드 구조와 유지보수
 
-실행 진입점은 `server_fixed.py`입니다. Python 표준 라이브러리의 `ThreadingHTTPServer`가 기존 API와 `dist/`의 빌드 파일을 제공합니다. BeautifulSoup은 판매처 HTML 파싱을 보완합니다.
+실행 진입점은 `server_fixed.py`이며 시작 코드는 `pcbuilder/server.py`에 있습니다. Python 표준 라이브러리의 `ThreadingHTTPServer`가 기존 API와 `dist/`의 빌드 파일을 제공합니다. BeautifulSoup은 판매처 HTML 파싱을 보완합니다.
 
-- `pcbuilder/`: HTTP 응답, 판매처 조회, SQLite 스냅샷, 가격 처리, 추천 후보 계산, FPS 계산을 각각 분리합니다. 기존 스크립트에서 사용하는 서버 헬퍼는 진입점에서 재노출합니다.
-- `src/`: React 화면·컴포넌트, 상태 저장소, 요청 처리, 제품 규격·필터·성능 계산을 모듈로 관리합니다. 부품 선택은 상태 저장소에 보관하며 숨겨진 HTML 선택 요소에 의존하지 않습니다.
-- `product_metadata.py`, `product_filters.py`, `component_compatibility.py`: 정확한 모델/사양 해석과 필터, 부품 호환성을 처리합니다.
-- `product_parsing.py`, `retailer_parsing.py`, `market_catalog.py`, `market_search.py`, `product_images.py`: 공통 파싱, 저장된 확인가, 안정적인 검색 커서와 페이지네이션, 제한된 이미지 프록시를 담당합니다.
-- `game_benchmarks.py`, `graphics_estimates.py`, `rendering_calibration.py`: 실측 자료와 명시적인 보정 추정치를 구분합니다.
-- `price_history.py`, `pcbuilder/price_trend.py`: 날짜별로 확인한 가격을 보관하고 가격 추이로 제공합니다.
+### 서버: `pcbuilder/`
+
+각 폴더는 표에서 자기보다 위에 있는 폴더만 가져다 씁니다.
+
+| 폴더 | 맡은 일 |
+|---|---|
+| `common/` | 다운로드, 파일 저장, 캐시, HTML·숫자 읽기 등 부품과 무관한 도구 |
+| `catalogs/` | 기준 부품, 게임, 작업 목록과 제조사 공개 자료 |
+| `products/` | 상품의 이름·규격·이미지 해석, 기준 부품과의 짝짓기, 검색과 필터 |
+| `hardware/` | 부품 호환성, 필요한 파워 용량 |
+| `shops/` | 다나와·컴퓨존 조회, 저장한 상품, 날짜별 가격 기록 |
+| `prices/` | 부품의 현재 가격과 가격 추이, SQLite 스냅샷 |
+| `performance/` | 실측과 학습 모델을 이용한 FPS, DLSS·FSR·FG, 레이 트레이싱, 병목 |
+| `recommendation/` | 예산과 목적에 맞는 세 가지 구성 탐색 |
+| `web/` | HTTP 경로, 요청 검증, 응답 |
+
+### 화면: `src/`
+
+| 폴더 | 맡은 일 |
+|---|---|
+| `domain/` | 화면과 무관한 계산: 이름, 가격, 주소, 규격, 필터, 작업 점수, 가격 추이 |
+| `state/` | 상태 저장소와 서버 요청 |
+| `components/` | 화면을 이루는 부분과 그 스타일 |
+| `screens/` | AI 자동 추천, 직접 사양 선택, 게임별 FPS 예측 화면 |
+
+부품 선택은 상태 저장소에 보관하며 숨겨진 HTML 선택 요소에 의존하지 않습니다.
+
+### 도구와 테스트
+
+- `crawl_data.py`, `crawl_game_benchmarks.py`, `steam_hardware.py`, `train_model.py`, `scripts/`: 데이터 수집, 모델 학습, 검증을 위해 직접 실행하는 명령입니다.
 - `tests/`: Python 회귀 검사, ES 모듈 기반 Node 검사, 화면 동작 검증을 제공합니다. Python 테스트 실행 도구는 DB와 시장 카탈로그를 임시 폴더에 복사하여 사용합니다.
+
+### 동작 원칙
 
 프론트엔드의 `src/state/store.js`는 상태 발행과 모듈 연결을 담당합니다. 상품 조회·필터는
 `productBrowser.js`, 부품 선택·가격 갱신은 `buildSelection.js`, 직접 구성 FPS는
@@ -162,7 +189,7 @@ CPU·GPU 병목은 동일 조건의 실측 구성 비교를 우선 사용합니�
 
 현재 페이지에는 제품 가져오기 UI나 `/api/import/*` 라우트가 없습니다. 기존에 저장한 가져오기 상품을 읽는 카탈로그 경로는 유지됩니다.
 
-HTTP 입력 검증은 `pcbuilder/requests.py`, 응답·보안 헤더는 `pcbuilder/transport.py`에서 관리합니다.
+HTTP 입력 검증은 `pcbuilder/web/requests.py`, 응답·보안 헤더는 `pcbuilder/web/transport.py`에서 관리합니다.
 POST API는 `Content-Length`와 `application/json`을 요구하며, 64KiB 이하의 JSON 객체만 받습니다.
 비정상 숫자·과도한 중첩·잘못된 요청은 4xx로 응답하고 내부 예외 내용은 서버 로그에만 기록합니다.
 브라우저 API는 동일 출처에서 호출해야 하며, 개발 시에는 위의 Vite 프록시를 사용합니다.

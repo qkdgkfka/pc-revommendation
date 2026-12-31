@@ -1,7 +1,7 @@
 import unittest
 
-from pcbuilder import database
-from server_catalogs import CASE_CATALOG
+from pcbuilder.catalogs.part_catalog import CASE_CATALOG
+from pcbuilder.prices import database
 import services as server
 
 

@@ -1,8 +1,11 @@
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
-from pcbuilder import database, quote_rules, runtime
-from product_metadata import canonical_name
+
+from pcbuilder import runtime
+from pcbuilder.prices import database
+from pcbuilder.products.product_parsing import canonical_name
+from pcbuilder.shops import quote_rules
 
 
 class PriceLookupPerformanceTests(unittest.TestCase):

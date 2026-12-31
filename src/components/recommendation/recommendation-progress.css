@@ -328,12 +328,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-progress *,
-  .ai-progress *::before,
-  .ai-progress *::after {
-    animation: none !important;
-    transition: none !important;
-  }
   .analysis-track > span {
     transform: translateX(80%);
   }

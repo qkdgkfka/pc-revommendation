@@ -1,7 +1,6 @@
 import React from "react";
-import { nonNegativeNumber } from "../../domain/numbers.js";
+import { nonNegativeNumber, oneDecimal } from "../../domain/numbers.js";
 import AnimatedNumber from "../motion/AnimatedNumber.jsx";
-const FORMAT = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
 
 export default function FpsValue({ value, large = false }) {
   const number = nonNegativeNumber(value);
@@ -10,9 +9,9 @@ export default function FpsValue({ value, large = false }) {
   ) : (
     <span className={large ? "fpr-value fpr-value-large" : "fpr-value"}>
       {large ? (
-        <AnimatedNumber value={number} format={FORMAT.format} />
+        <AnimatedNumber value={number} format={oneDecimal} />
       ) : (
-        FORMAT.format(number)
+        oneDecimal(number)
       )}{" "}
       <small>FPS</small>
     </span>

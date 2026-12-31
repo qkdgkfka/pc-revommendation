@@ -4,8 +4,9 @@ import unittest
 from unittest.mock import patch
 
 from backend_patch import patch_saved_products
-from pcbuilder import catalog, pricing
-from pcbuilder.cache import MemoryCache
+from pcbuilder.common.cache import MemoryCache
+from pcbuilder.prices import pricing
+from pcbuilder.web import catalog
 
 
 class CatalogPerformanceTests(unittest.TestCase):

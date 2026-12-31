@@ -1,19 +1,20 @@
 import React, { useEffect, useMemo } from "react";
-import { useApp } from "../state/context.jsx";
-import { calculatorRam } from "../state/fpsCalculator.js";
 import {
   Icon,
   PageHeading,
   SegmentedControl,
 } from "../components/Controls.jsx";
-import SearchableSelect from "../components/fps/SearchableSelect.jsx";
 import FpsPredictionResults from "../components/fps/FpsPredictionResults.jsx";
+import SearchableSelect from "../components/fps/SearchableSelect.jsx";
+import { RESOLUTIONS } from "../domain/options.js";
+import { useApp } from "../state/context.jsx";
+import { calculatorRam } from "../state/fpsCalculator.js";
 import "./fps-calculator.css";
-const RESOLUTIONS = [
-  { value: "1080", label: "FHD · 1080p" },
-  { value: "1440", label: "QHD · 1440p" },
-  { value: "2160", label: "4K · 2160p" },
-];
+
+const RESOLUTION_OPTIONS = RESOLUTIONS.map(({ value, label, hint }) => ({
+  value,
+  label: `${label} · ${hint}`,
+}));
 
 export default function FpsCalculatorScreen() {
   const { state, store } = useApp([
@@ -33,8 +34,8 @@ export default function FpsCalculatorScreen() {
     [state.catalogs.cpu],
   );
   const gpus = state.catalogs.gpu || [];
-  const cpu = cpus.find((part) => part.id === input.cpuId),
-    gpu = gpus.find((part) => part.id === input.gpuId);
+  const cpu = cpus.find((part) => part.id === input.cpuId);
+  const gpu = gpus.find((part) => part.id === input.gpuId);
   const ram = calculatorRam(cpu, state.catalogs);
   useEffect(() => () => store.cancelFpsCalculator(), [store]);
   return (
@@ -86,7 +87,7 @@ export default function FpsCalculatorScreen() {
               <legend>해상도</legend>
               <SegmentedControl
                 label="FPS 예측 해상도"
-                options={RESOLUTIONS}
+                options={RESOLUTION_OPTIONS}
                 value={input.resolution}
                 onChange={(resolution) =>
                   store.updateFpsCalculator({ resolution })

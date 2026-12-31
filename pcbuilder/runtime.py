@@ -1,19 +1,18 @@
 """Locations and memory caches that the services share."""
 from __future__ import annotations
 
-from pathlib import Path
 from threading import RLock
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Tuple, TYPE_CHECKING
 
-from market_search import ProductPager
+from .common.cache import BoundedDict, MemoryCache
+from .common.url_safety import LOOPBACK_NAMES
+from .paths import DATA_DIR, ROOT
 
-from .cache import BoundedDict, MemoryCache
-from .requests import LOOPBACK_NAMES
+if TYPE_CHECKING:
+    from .shops.market_search import ProductPager
 
-APP_DIR = Path(__file__).resolve().parents[1]
-DATA_DIR = APP_DIR / 'data'
 DB_PATH = DATA_DIR / 'pc.db'
-STATIC_DIR = APP_DIR / 'dist'
+STATIC_DIR = ROOT / 'dist'
 TRUSTED_HOSTS = LOOPBACK_NAMES
 
 # The newest price database, by component name and product page.

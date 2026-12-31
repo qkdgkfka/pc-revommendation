@@ -1,16 +1,16 @@
 """A processor and a mainboard are only called compatible for reasons that are known."""
-from backend_patch import patch_saved_products
 from email.message import Message
 import io
 import json
 import unittest
 from unittest.mock import Mock
 
-from component_compatibility import board_facts, boards_for, platform_compatibility, useful_boards
-from hardware_facts import CHIPSETS
-from pcbuilder import http
-from pcbuilder.compatibility import compatibility_response
-from server_catalogs import CATALOGS
+from backend_patch import patch_saved_products
+from pcbuilder.catalogs.hardware_facts import CHIPSETS
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.hardware.component_compatibility import board_facts, boards_for, platform_compatibility, useful_boards
+from pcbuilder.web import http
+from pcbuilder.web.compatibility import compatibility_response
 
 
 def cpu(name, **fields):

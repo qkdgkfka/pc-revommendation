@@ -6,7 +6,7 @@
  * ("low" or "high") if its price was gone the next time, and `between` if no
  * price was seen on that day at all: such a point only shapes the line.
  */
-import { effectivePrice, money, priceProvenance } from "./products.js";
+import { effectivePrice, money, priceProvenance } from "./prices.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const KOREA = 9 * 60 * 60 * 1000;
@@ -17,6 +17,24 @@ const NEEDED_PRICES = 3;
 const NEEDED_DAYS = 14;
 /** A price that is gone within a week was an offer, or a gap in the stock. */
 const OFFER_DAYS = 7;
+/** Seollal (설날) in Korea, where it can be a day later than in China. Add the next years in time. */
+const SEOLLAL = [
+  "2026-02-17",
+  "2027-02-07",
+  "2028-01-27",
+  "2029-02-13",
+  "2030-02-03",
+  "2031-01-23",
+  "2032-02-11",
+  "2033-01-31",
+  "2034-02-19",
+  "2035-02-08",
+];
+/** The shops lower their prices from two weeks before the holiday until it ends. */
+const SALE_DAYS_BEFORE = 14;
+const SALE_DAYS_AFTER = 3;
+/** How far below the prices around the holiday a price is a discount. */
+const SALE_DISCOUNT = 0.03;
 /** After a week without a new price, nothing is said about buying now. */
 const MAX_AGE_DAYS = 7;
 /** How far from its average a price is cheap or expensive. The prices of several parts even out. */
@@ -52,6 +70,7 @@ export function dayText(day, reference = day) {
   const { year, month, date } = dayParts(day);
   return `${year === dayParts(reference).year ? "" : `${year}년 `}${month}월 ${date}일`;
 }
+
 export const percentText = (ratio) => `${Math.abs(ratio * 100).toFixed(1)}%`;
 export const averageText = (price) => money(Math.round(price / 100) * 100);
 
@@ -139,6 +158,29 @@ function withShortOffers(points) {
   return result;
 }
 
+/** Mark the discounts for Seollal, however long they last: they say nothing about the usual price. */
+function withSeollalSales(points) {
+  let result = points;
+  for (const holiday of SEOLLAL.map(dayNumber)) {
+    const start = holiday - SALE_DAYS_BEFORE;
+    const end = holiday + SALE_DAYS_AFTER;
+    const usual = [
+      points.filter(({ day, offer }) => day < start && !offer).at(-1),
+      points.find(({ day, offer }) => day > end && !offer),
+    ].filter(Boolean);
+    if (!usual.length) continue;
+    // A price that stays low after the holiday is a lasting change and not a discount.
+    const limit =
+      Math.min(...usual.map(({ price }) => price)) * (1 - SALE_DISCOUNT);
+    result = result.map((point) =>
+      point.day >= start && point.day <= end && point.price <= limit
+        ? { ...point, offer: "low" }
+        : point,
+    );
+  }
+  return result;
+}
+
 /** Join the recorded prices of a part with the price that is shown for it, which ends the record. */
 export function priceRecord(part, recorded = []) {
   const points = recorded.map(({ date, price, estimated }) => ({
@@ -153,11 +195,13 @@ export function priceRecord(part, recorded = []) {
   const { status } = priceProvenance(part);
   const quoted = ["verified", "cached", "stale"].includes(status);
   const day = koreanDay(seen);
-  return withShortOffers(
-    withoutAbsurdPrices(
-      quoted && price > 0 && Number.isFinite(seen)
-        ? [...points.filter((point) => point.day < day), { day, price }]
-        : points,
+  return withSeollalSales(
+    withShortOffers(
+      withoutAbsurdPrices(
+        quoted && price > 0 && Number.isFinite(seen)
+          ? [...points.filter((point) => point.day < day), { day, price }]
+          : points,
+      ),
     ),
   );
 }
@@ -166,8 +210,9 @@ export function priceRecord(part, recorded = []) {
 function averagePrice(points) {
   const daysTo = (point, neighbour) =>
     neighbour ? Math.min(7, (Math.abs(neighbour.day - point.day) - 1) / 2) : 0;
+  const onlyOffers = points.every(({ offer }) => offer);
   const weights = points.map((point, index) =>
-    point.offer
+    point.offer && !onlyOffers
       ? 0
       : 1 + daysTo(point, points[index - 1]) + daysTo(point, points[index + 1]),
   );
@@ -175,6 +220,7 @@ function averagePrice(points) {
     sum(points.map(({ price }, index) => price * weights[index])) / sum(weights)
   );
 }
+
 const lowest = (points) =>
   points.reduce((best, point) => (point.price < best.price ? point : best));
 const highest = (points) =>

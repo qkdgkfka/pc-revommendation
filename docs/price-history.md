@@ -40,6 +40,7 @@ python3 scripts/bundle_price_history.py
 - **평균**: 각 가격은 앞뒤로 최대 7일까지를 대표한다. 며칠 동안 자주 확인했다고 그 가격이 평균을 좌우하지 않는다.
 - **전체 견적**: 날짜마다 부품 가격을 더하고, 평균은 부품별 평균을 더한다. 가격의 80%에 해당하는 부품의 기록이 있는 날부터 그린다.
 - **일시 특가**: 7일 안에 원래 가격으로 돌아온 12% 이상의 변화는 그래프에 표시하되 평균에서 뺀다.
+- **설날 할인**: 설날 14일 전부터 3일 후까지, 설날 전후 가격보다 3% 이상 싼 가격은 기간과 관계없이 평균에서 뺀다. 그래프에는 `일시 특가`로 표시한다. 설날이 지나도 낮은 가격이 이어지면 할인이 아니라 가격 변화로 보고 평균에 넣는다. 설날 날짜는 `src/domain/priceTrend.js`에 2035년까지 있다.
 - **비정상 가격**: 앞뒤 가격과 모두 1.6배 넘게 차이 나는 가격은 품절 직전의 판매가로 보고 뺀다. 첫 가격은 3배를 기준으로 한다.
 
 ## 기록이 짧은 제품
@@ -68,7 +69,7 @@ python3 scripts/bundle_price_history.py
 
 ## 코드와 검증
 
-- 저장: `price_history.py`, 응답과 추정: `pcbuilder/price_trend.py`
+- 저장: `pcbuilder/shops/price_history.py`, 응답과 추정: `pcbuilder/prices/price_trend.py`
 - 판정: `src/domain/priceTrend.js`, 그래프: `src/components/price/`
 - 테스트: `tests/test_price_history.py`, `tests/test_price_trend.js`
 - 화면 검증: 서버를 실행한 뒤 `FRONTEND_URL=http://127.0.0.1:4000 node tests/price-history.browser.mjs`

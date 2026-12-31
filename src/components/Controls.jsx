@@ -1,8 +1,8 @@
 import React, { useRef } from "react";
+import { partUrl } from "../domain/urls.js";
 import { useBrowserLayoutEffect } from "./motion/motion.js";
 
-const h = React.createElement;
-const icons = {
+const ICONS = {
   cpu: "M8 8h8v8H8z M5 9H2m3 6H2m20-6h-3m3 6h-3M9 5V2m6 3V2M9 22v-3m6 3v-3 M5 5h14v14H5z",
   mb: "M5 3h14v18H5z M8 6h5v5H8z M8 15h8m-8 3h8m0-12v5",
   gpu: "M3 6h18v12H3z M7 18v3m4-3v3 M8 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M17 9v6",
@@ -23,28 +23,40 @@ const icons = {
   equal: "M5 9h14 M5 15h14",
   up: "M12 20V5 M6 11l6-6 6 6",
 };
+
 export function Icon({ name, size = 20 }) {
-  return h(
-    "svg",
-    {
-      width: size,
-      height: size,
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: 1.7,
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      "aria-hidden": true,
-    },
-    h("path", { d: icons[name] || icons.cpu }),
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d={ICONS[name] || ICONS.cpu} />
+    </svg>
   );
 }
-export function Button({ children, onClick, className = "", ...props }) {
-  return h(
-    "button",
-    { type: "button", className: "pc-button " + className, onClick, ...props },
-    children,
+
+export function Button({ className = "", ...props }) {
+  return (
+    <button type="button" className={`pc-button ${className}`} {...props} />
+  );
+}
+
+/** A link to the page of a part at its shop, which opens beside the app. */
+export function ShopLink({ part, ...props }) {
+  return (
+    <a
+      href={partUrl(part)}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...props}
+    />
   );
 }
 

@@ -5,7 +5,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from server_catalogs import GAME_OPTIONS
+from pcbuilder.catalogs.game_catalog import GAME_OPTIONS
 
 REQUIRED_FIELDS = ('id', 'label', 'group', 'category', 'genre')
 OPTIONAL_FIELDS = ('aliases', 'english_title', 'steam_app_id', 'image_url')

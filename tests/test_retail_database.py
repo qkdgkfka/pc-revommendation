@@ -6,8 +6,8 @@ import sqlite3
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import market_catalog as catalog
-import retail_database as db
+
+from pcbuilder.shops import market_catalog as catalog, retail_database as db
 
 class RetailDatabaseTests(unittest.TestCase):
     def cached_database(self, folder):

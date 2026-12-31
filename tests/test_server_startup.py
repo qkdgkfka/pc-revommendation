@@ -8,7 +8,8 @@ from contextlib import redirect_stdout
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
-from pcbuilder import http, runtime, server as startup
+from pcbuilder import runtime, server as startup
+from pcbuilder.web import http
 
 
 class ServerStartupTests(unittest.TestCase):

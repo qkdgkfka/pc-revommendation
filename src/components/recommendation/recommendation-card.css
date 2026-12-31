@@ -1,0 +1,206 @@
+.card-hdr {
+  margin-bottom: 16px;
+}
+.tier-name {
+  color: var(--pc-ink);
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.7px;
+}
+.ai-tier-description {
+  margin-top: 5px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+.tier-badge {
+  display: block;
+  width: fit-content;
+  margin-top: 18px;
+  color: var(--pc-ink);
+  font-size: clamp(21px, 1.8vw, 27px);
+  font-weight: 750;
+  letter-spacing: -0.8px;
+  line-height: 1.3;
+}
+.ai-price-caption {
+  display: block;
+  margin-top: 4px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+
+.ai-parts {
+  border-top: 1px solid var(--pc-line);
+}
+.part-row {
+  display: grid;
+  grid-template-columns: 20px 36px minmax(0, 1fr);
+  gap: 3px 8px;
+  align-items: center;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--pc-line);
+  font-size: var(--pc-text-sm);
+}
+.part-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  grid-row: 1 / 3;
+  width: 20px;
+  color: var(--pc-muted);
+}
+.part-lbl svg {
+  width: 18px;
+  height: 18px;
+}
+.part-row .pc-product-image {
+  grid-row: 1 / 3;
+  width: 36px;
+  height: 40px;
+  border-radius: 6px;
+  background: transparent;
+}
+.part-name {
+  min-width: 0;
+  font-weight: 550;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.part-title {
+  display: block;
+}
+.part-link {
+  color: var(--pc-muted);
+  text-decoration: none;
+  transition: color 0.12s;
+}
+.part-link:hover {
+  color: var(--pc-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.price-provenance {
+  display: block;
+  margin-top: 3px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.price-provenance:is(.stale, .estimated, .unavailable) {
+  color: var(--pc-warning);
+}
+.part-price {
+  grid-column: 3;
+  color: var(--pc-muted);
+  font-weight: 650;
+}
+.part-row:is(:hover, :focus-within) .part-price {
+  color: var(--pc-blue-hover);
+}
+.ai-result-card .pc-compatibility {
+  margin: 14px 0 0;
+}
+
+.ai-performance {
+  margin-top: 18px;
+}
+.frame-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-soft);
+  font-size: var(--pc-text-xs);
+  line-height: 1.5;
+}
+.frame-value-label {
+  color: var(--pc-muted);
+  font-weight: 500;
+}
+.frame-value strong {
+  color: #43628b;
+  font-size: 15px;
+  letter-spacing: -0.5px;
+  overflow-wrap: anywhere;
+}
+.frame-value-detail {
+  grid-column: 1 / -1;
+  color: var(--pc-muted);
+  font-weight: 450;
+}
+.val-row {
+  margin-top: 9px;
+  padding: 12px;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-soft);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+.val-lbl {
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.val-sub {
+  margin-top: 1px;
+}
+.tier-import-btn {
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px 8px;
+  border: 0;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-blue-soft);
+  color: var(--pc-blue);
+  font-size: var(--pc-text-sm);
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.14s,
+    transform 0.14s;
+}
+/* Pressed with the mouse, this wide button does not shrink like the others. */
+.ai-result-card .tier-import-btn:hover {
+  background: #dce6f2;
+  transform: none;
+}
+.tier-import-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+@media (max-width: 1250px) {
+  .tier-badge {
+    font-size: 28px;
+  }
+  .part-row {
+    grid-template-columns: 24px 44px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .part-lbl,
+  .part-row .pc-product-image {
+    grid-row: auto;
+  }
+  .part-price {
+    grid-column: 4;
+    text-align: right;
+  }
+}
+@media (max-width: 460px) {
+  .part-row {
+    grid-template-columns: 20px 38px minmax(0, 1fr);
+    gap: 3px 8px;
+  }
+  .part-lbl,
+  .part-row .pc-product-image {
+    grid-row: 1 / 3;
+  }
+  .part-price {
+    grid-column: 3;
+    text-align: left;
+  }
+}

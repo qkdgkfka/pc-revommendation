@@ -10,6 +10,10 @@ frame rate limit for each of them from `data/frame_rate_training.json.gz`:
 effects (a level per game, card, resolution, preset and their combinations, each
 held back by a prior) and small neural networks with an embedding per game and
 part. The average of both predicts hidden measurements better than either alone.
+
+Every review plays another scene. How far its results are from those of others is
+learned beside the limits, for the frame rate and for the load of the processor,
+so that a site with many results does not decide alone how demanding a game is.
 """
 from __future__ import annotations
 
@@ -34,13 +38,16 @@ import scipy.sparse as sparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from server_catalogs import CATALOGS, GAME_FPS_PROFILES, GAME_OPTIONS  # noqa: E402
+from scripts.processor_facts import FACTS, FAMILY_LEVELS, chip_of, core_measure  # noqa: E402
+from pcbuilder.catalogs.game_catalog import GAME_FPS_PROFILES, GAME_OPTIONS  # noqa: E402
+from pcbuilder.catalogs.part_catalog import CATALOGS  # noqa: E402
 
 TRAINING_PATH = ROOT / 'data/frame_rate_training.json.gz'
 MODEL_PATH = ROOT / 'data/frame_rate_model.json'
 RESOLUTIONS, PRESETS = ('1080', '1440', '2160'), ('low', 'medium', 'high', 'ultra')
 CARDS = {part['id']: part for part in CATALOGS['gpu']}
-PROCESSORS = {part['id']: part for part in CATALOGS['cpu']}
+PROCESSORS = [part['id'] for part in CATALOGS['cpu']]
+CHIPS = {chip_of(processor) for processor in PROCESSORS}
 GAMES = [game['id'] for game in GAME_OPTIONS]
 EXPONENT = 6.0          # How sharply the slower of the two parts limits the frame rate.
 NOISE = .03             # The usual difference between two measurements of the same system.
@@ -55,6 +62,8 @@ def load_training():
     names = data['names']
     rows = [{field: names[field][value] if field in names else value for field, value in zip(data['fields'], row)}
             for row in data['rows']]
+    for row in rows:
+        row['cpu'] = chip_of(row['cpu'])
     return rows, data
 
 
@@ -62,11 +71,13 @@ def fold_of(key, count=5):
     return int(hashlib.md5(repr(key).encode()).hexdigest(), 16) % count
 
 
-GROUPS = {  # What is hidden together: a condition, a part that a game was never tested with, or a whole game.
+GROUPS = {  # What is hidden together: a condition, a part that a game was never tested with, a game, a processor or a site.
     'condition': lambda row: (row['game'], row['gpu'], row['cpu'], row['resolution'], row['preset']),
     'card': lambda row: (row['game'], row['gpu']),
     'processor': lambda row: (row['game'], row['cpu']),
     'game': lambda row: row['game'],
+    'new processor': lambda row: row['cpu'],
+    'source': lambda row: (row['game'], row['site']),  # What one site found in a game that others measured too.
 }
 
 # ---------------------------------------------------------------- effects
@@ -105,16 +116,35 @@ def card_effects(row, memory):
     return effects
 
 
+def chip_effects(processor):
+    """Return what makes a processor fast in all games: architecture, clock, cores, cache, and what they do not explain."""
+    if processor not in FACTS:
+        return [('processor', processor, 1.0)]
+    family, boost, _, _, cache = FACTS[processor]
+    return [('processor', processor, 1.0), ('processor_family', family, 1.0), ('processor_clock', '', math.log2(boost / 5)),
+            ('processor_cores', '', core_measure(processor)),
+            ('processor_cache', '', 0.0 if 'x3d' in family else math.log2(min(cache, 36) / 32))]
+
+
 def processor_effects(row):
     game, processor, preset = row['game'], row['cpu'], row['preset']
     large = 'x3d' in processor
     speed = math.log2((row.get('speed') or usual_speed(processor)) / 6000)
-    return [
+    effects = [
         ('processor_level', '', 1.0), ('processor_resolution', '', math.log2(int(row['resolution']) / 1440)),
-        ('processor_preset', preset, 1.0), ('processor', processor, 1.0),
-        ('processor_memory', 'x3d' if large else '', speed),
+        ('processor_preset', preset, 1.0), *chip_effects(processor), ('processor_memory', 'x3d' if large else '', speed),
         ('game_processor', game, 1.0), ('game_processor_preset', f'{game}|{preset}', 1.0),
         ('game_large_cache', game, 1.0 if large else 0.0), ('game_and_processor', f'{game}|{processor}', 1.0)]
+    if processor in FACTS:
+        effects += [('game_family', f'{game}|{FACTS[processor][0]}', 1.0), ('game_cores', game, core_measure(processor))]
+    return effects
+
+
+def scene_effects(row):
+    """Return what the scene of a review changes: the frame rate of all systems, and that of the processor alone."""
+    site_and_game = f"{row['site']}|{row['game']}"
+    return ([('test', f"{row['test']}|{row['game']}", row['spread'] / .08), ('site_game', site_and_game, 1.0), ('site', row['site'], 1.0)],
+            [('site_processor', site_and_game, 1.0)])
 
 
 def _profile_level(field):
@@ -134,17 +164,19 @@ PRIORS = {
     'card_preset_resolution': (0.0, .05),
     'card': (lambda card: math.log(CARDS[card]['perf_1440'] / 66) if card in CARDS else -.6,
              lambda card: .3 if card in CARDS else .8),
-    'card_own_resolution': (0.0, .12), 'game_card': (_profile_level('scale'), .45), 'game_card_resolution': (0.0, .12),
+    'card_own_resolution': (0.0, .12), 'game_card': (_profile_level('scale'), .36), 'game_card_resolution': (0.0, .12),
     'game_card_preset': (0.0, .10), 'game_vendor': (0.0, .06), 'game_generation': (0.0, .05), 'game_and_card': (0.0, .04),
     'memory': (0.0, .03), 'game_memory': (0.0, .08), 'game_memory_at': (0.0, .10), 'game_memory_ultra': (0.0, .08),
     'processor_level': (math.log(220), .5), 'processor_resolution': (0.0, .03),
     'processor_preset': ({'low': .12, 'medium': .05, 'high': 0.0, 'ultra': -.04}.get, _reference_preset(.05)),
-    'processor': (lambda cpu: .8 * math.log(max(30, PROCESSORS[cpu].get('perf', 75)) / 98) if cpu in PROCESSORS else -.1,
-                  lambda cpu: .10 if cpu in PROCESSORS else .25),
+    'processor': (lambda cpu: 0.0 if cpu in FACTS else -.45, lambda cpu: .06 if cpu in FACTS else .25),
+    'processor_family': (FAMILY_LEVELS.get, .10), 'processor_clock': (.55, .2), 'processor_cores': (.12, .1),
+    'processor_cache': (.08, .05), 'game_family': (0.0, .04), 'game_cores': (0.0, .06),
     'processor_memory': (lambda large: .08 if large else .14, .04),
-    'game_processor': (_profile_level('cpu_cap'), .4), 'game_processor_preset': (0.0, .05),
+    'game_processor': (_profile_level('cpu_cap'), .36), 'game_processor_preset': (0.0, .05),
     'game_large_cache': (0.0, .06), 'game_and_processor': (0.0, .03),
-    'test': (0.0, .08),  # Every review plays another scene.
+    # Every review plays another scene, and some sites prefer demanding ones.
+    'test': (0.0, .08), 'site_game': (0.0, .15), 'site': (0.0, .10), 'site_processor': (0.0, .20),
 }
 
 
@@ -159,15 +191,16 @@ def smooth_minimum(card, processor):
 
 
 class Effects:
-    """The effects of `card_effects` and `processor_effects`, estimated by penalized likelihood."""
+    """The effects of parts, games and scenes, estimated by penalized likelihood."""
 
     def __init__(self, rows, memory):
         self.memory, self.index = memory, {}
-        sides = self._design(rows, grow=True)
-        offsets = self._offsets(rows, grow=True)
+        of_all, of_processor = zip(*map(scene_effects, rows))
+        sides = [self._matrix(lists, grow=True) for lists in (
+            [card_effects(row, memory) for row in rows],
+            [processor_effects(row) + scene for row, scene in zip(rows, of_processor)], of_all)]
         size = len(self.index)
-        sides = [sparse.csr_matrix((side.data, side.indices, side.indptr), shape=(len(rows), size))
-                 for side in (*sides, offsets)]
+        sides = [sparse.csr_matrix((side.data, side.indices, side.indptr), shape=(len(rows), size)) for side in sides]
         turned = [side.T.tocsr() for side in sides]
         mean, spread = np.array([prior(*key) for key in self.index]).T
         observed = np.log([row['fps'] for row in rows])
@@ -201,15 +234,11 @@ class Effects:
                 weights.append(weight)
         return sparse.csr_matrix((weights, (rows, columns)), shape=(len(lists), len(self.index)))
 
-    def _design(self, rows, grow):
-        return (self._matrix([card_effects(row, self.memory) for row in rows], grow),
-                self._matrix([processor_effects(row) for row in rows], grow))
-
-    def _offsets(self, rows, grow=False):
-        return self._matrix([[('test', f"{row['test']}|{row['game']}", row['spread'] / .08)] for row in rows], grow)
-
     def offsets(self, rows):
-        return self._offsets(rows) @ self.values
+        """Return how far the scenes of these measurements are from the usual one."""
+        of_all, of_processor = (self._matrix(lists, grow=False) @ self.values for lists in zip(*map(scene_effects, rows)))
+        _, card_share = smooth_minimum(*self.limits(rows))
+        return of_all + (1 - card_share) * of_processor
 
     def value(self, table, key):
         position = self.index.get((table, key))
@@ -228,7 +257,7 @@ class Effects:
 def network_limits(rows, wanted, effects, seeds=3, epochs=40):
     """Return the limits by small networks that learned the same measurements, averaged over random starts.
 
-    They see the scene of a test through the effects: its offset is removed first.
+    They see the scene of a review through the effects: its offset is removed first.
     """
     import torch
     from torch import nn
@@ -242,10 +271,11 @@ def network_limits(rows, wanted, effects, seeds=3, epochs=40):
     def features(some):
         result = []
         for row in some:
+            strength = sum(weight * effects.value(table, key) for table, key, weight in chip_effects(row['cpu']))
             pixels = math.log2(int(row['resolution']) / 1440)
             result.append([
                 pixels, pixels * pixels, *(float(row['preset'] == preset) for preset in PRESETS),
-                effects.value('card', row['gpu']), effects.value('processor', row['cpu']),
+                effects.value('card', row['gpu']), strength,
                 math.log2(min(effects.memory.get(row['gpu'], 8), 24) / 12),
                 effects.value('game_card', row['game']), effects.value('game_processor', row['game']),
                 math.log2((row.get('speed') or usual_speed(row['cpu'])) / 6000)])
@@ -377,7 +407,7 @@ def displayed_scenes(rows, effects):
 
 
 def tested(row):
-    return (row['game'] in GAME_FPS_PROFILES and row['gpu'] in CARDS and row['cpu'] in PROCESSORS and row['resolution'] in RESOLUTIONS)
+    return (row['game'] in GAME_FPS_PROFILES and row['gpu'] in CARDS and row['cpu'] in CHIPS and row['resolution'] in RESOLUTIONS)
 
 
 def hidden_errors(job):
@@ -385,7 +415,11 @@ def hidden_errors(job):
     group = GROUPS[kind]
     test = [row for row in rows if tested(row) and fold_of(group(row)) == fold]
     hidden = {group(row) for row in test}
-    _, limits = predict_limits([row for row in rows if group(row) not in hidden], test, memory, seeds=1)
+    known = [row for row in rows if group(row) not in hidden]
+    if kind == 'source':
+        games = {row['game'] for row in known}
+        test = [row for row in test if row['game'] in games and row['site'] != 'reference']
+    _, limits = predict_limits(known, test, memory, seeds=1)
     return kind, [(row['game'], float(value - math.log(row['fps']))) for row, value in zip(test, smooth_minimum(*limits)[0])]
 
 
@@ -402,7 +436,7 @@ def evaluate(rows, memory, folds):
             by_game[game].append(abs(math.exp(error) - 1))
         every = [error for values in by_game.values() for error in values]
         summary[kind] = float(np.quantile([abs(error) for _, error in found], .9) / 1.645)
-        print(f'hidden {kind:<10} {len(every):>5} measurements of {len(by_game)} games: average error '
+        print(f'hidden {kind:<13} {len(every):>5} measurements of {len(by_game)} games: average error '
               f'{np.mean([np.mean(values) for values in by_game.values()]):.1%} per game, {np.mean(every):.1%} per measurement, '
               f'median {np.median(every):.1%}')
     return summary
@@ -415,12 +449,13 @@ def ordered(limits):
 
 def export(rows, memory, sources, errors):
     cards, processors = list(CARDS), list(PROCESSORS)
+    chips = [chip_of(processor) for processor in processors]
     conditions = [(resolution, preset) for resolution in RESOLUTIONS for preset in PRESETS]
-    wanted = [{'game': game, 'gpu': card, 'cpu': processors[0], 'resolution': resolution, 'preset': preset}
+    wanted = [{'game': game, 'gpu': card, 'cpu': chips[0], 'resolution': resolution, 'preset': preset}
               for game in GAMES for card in cards for resolution, preset in conditions]
     split = len(wanted)
-    wanted += [{'game': game, 'gpu': cards[0], 'cpu': processor, 'resolution': resolution, 'preset': preset}
-               for game in GAMES for processor in processors for resolution, preset in conditions]
+    wanted += [{'game': game, 'gpu': cards[0], 'cpu': chip, 'resolution': resolution, 'preset': preset}
+               for game in GAMES for chip in chips for resolution, preset in conditions]
     effects, (card_limits, processor_limits) = predict_limits(rows, wanted, memory)
     shape = (len(RESOLUTIONS), len(PRESETS))
     card_limits = ordered(card_limits[:split].reshape(len(GAMES), len(cards), *shape))
@@ -439,7 +474,7 @@ def export(rows, memory, sources, errors):
         return {
             'preset': thousandths(low('level', '') + low('game', game) + low('setting', preset) + low('preset', (game, preset))
                                   for preset in PRESETS),
-            'processor': thousandths(low('cpu', processor) + low('both', (game, processor)) for processor in processors),
+            'processor': thousandths(low('cpu', chip) + low('both', (game, chip)) for chip in chips),
             'processor_share': thousandths([low('slope', '') + low('game_slope', game)])[0]}
 
     games = {}
@@ -447,7 +482,7 @@ def export(rows, memory, sources, errors):
         games[game] = {
             'measurements': count[game], 'sources': sources.get(game, []),
             'cards_measured': [i for i, card in enumerate(cards) if (game, card) in seen],
-            'processors_measured': [i for i, processor in enumerate(processors) if (game, processor) in seen],
+            'processors_measured': [i for i, chip in enumerate(chips) if (game, chip) in seen],
             'card': [thousandths(values.ravel()) for values in card_limits[number]],
             'processor': [thousandths(values.ravel()) for values in processor_limits[number]],
             'low_measurements': low_count[game], 'low': low_entry(game) if low_count[game] else None}
@@ -458,7 +493,7 @@ def export(rows, memory, sources, errors):
         'usual_low': low_entry(''), 'low_measurements': len(with_lows), 'low_games': len(low_count),  # For games without lows of their own.
         'small_card_low': {resolution: thousandths([low('memory', resolution)])[0] for resolution in RESOLUTIONS},
         'card_memory': [memory[card] for card in cards],
-        'memory': {'usual_speed': [usual_speed(processor) for processor in processors],
+        'memory': {'usual_speed': [usual_speed(chip) for chip in chips],
                    'effect': round(max(0.0, float(effects.value('processor_memory', ''))), 4),
                    'large_cache_effect': round(max(0.0, float(effects.value('processor_memory', 'x3d'))), 4)},
         'games': games}

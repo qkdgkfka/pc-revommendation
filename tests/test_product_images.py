@@ -1,4 +1,3 @@
-from backend_patch import patch_backend, patch_saved_products
 import io
 import tempfile
 from email.message import Message
@@ -6,10 +5,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-import product_images as images
-from retailer_pages import read_danawa_page
+from backend_patch import patch_backend, patch_saved_products
+from pcbuilder.common.downloads import AllowedRedirects, Download
+from pcbuilder.products import product_images as images
+from pcbuilder.shops.retailer_pages import read_danawa_page
 import services as server
-from downloads import AllowedRedirects, Download
 
 
 class ProductImageTests(unittest.TestCase):

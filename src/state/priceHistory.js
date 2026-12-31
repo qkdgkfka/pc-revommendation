@@ -1,4 +1,5 @@
 import { errorMessage, runRequest } from "./requests.js";
+
 const MAX_URL_LENGTH = 2000;
 /** Load what parts have cost on earlier days. Known prices stay while they are loaded again. */
 export function createPriceHistory({

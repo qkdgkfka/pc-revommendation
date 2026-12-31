@@ -327,8 +327,22 @@
   margin-bottom: 18px;
 }
 .build-trend.is-loading {
-  height: 236px;
+  height: 298px;
   border-radius: 12px;
+}
+.build-trend h5 {
+  margin: 0;
+  color: var(--pc-ink);
+  font-size: var(--pc-text-md);
+  font-weight: 700;
+}
+.build-trend > .build-trend-summary {
+  margin: 2px 0 10px;
+}
+.build-trend-summary b {
+  color: var(--pc-ink);
+  font-weight: 650;
+  white-space: nowrap;
 }
 .build-trend header {
   display: flex;

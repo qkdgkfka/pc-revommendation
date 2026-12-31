@@ -1,9 +1,10 @@
-from backend_patch import patch_backend, patch_saved_products
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+
+from backend_patch import patch_backend, patch_saved_products
 import services as s
 
 class VerifiedInventoryTests(unittest.TestCase):
@@ -97,10 +98,9 @@ class VerifiedInventoryTests(unittest.TestCase):
         s.RECOMMENDATION_CACHE.clear()
 
     def test_inventory_is_request_local_and_empty_pools_stay_empty(self):
-        import random
         original=list(s.CPU_CATALOG)
         inventory={k:[] for k in ("cpu","gpu","ram","mb","storage","psu")}
-        result=s.build_tier_candidates({"budget":2000000}, "low", random.Random(1), inventory=inventory)
+        result=s.build_tier_candidates({"budget":2000000}, "low", inventory=inventory)
         self.assertEqual([], result)
         self.assertEqual(original,s.CPU_CATALOG)
 

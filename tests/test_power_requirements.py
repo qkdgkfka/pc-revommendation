@@ -1,17 +1,27 @@
 """PSU recommendations must retain quality and electrical headroom at every budget."""
 import copy
-import random
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
 from backend_patch import patch_saved_products
-from pcbuilder import database
-from pcbuilder import recommendation as rec
-from power_requirements import (
-    cable_fit, card_demand, cpu_peak_watt, power_summary, supply_drawback, supply_need, useful_supplies, with_known_cables,
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.hardware.power_requirements import (
+    cable_fit,
+    card_demand,
+    cpu_peak_watt,
+    power_summary,
+    recommended_psu_watt,
+    supply_drawback,
+    supply_need,
+    useful_supplies,
+    with_known_cables,
 )
-from server_catalogs import CATALOGS
+from pcbuilder.prices import database
+from pcbuilder.recommendation import inventory
+from pcbuilder.recommendation.candidates import build_tier_candidates
+from pcbuilder.recommendation.ranking import psu_candidates_for
+from pcbuilder.shops import product_browser
 
 
 def part(kind, key):
@@ -33,8 +43,8 @@ class PowerRequirementsTests(unittest.TestCase):
         self.gpu = part('gpu', 'gpu_rtx5070')
 
     def candidates(self, rows):
-        with patch.object(rec, 'cached_part_price', side_effect=lambda p, *_: p['price']):
-            return rec.psu_candidates_for(supply_need(cpu_peak_watt(self.cpu), card_demand(self.gpu)), rows, {})
+        need = supply_need(cpu_peak_watt(self.cpu), card_demand(self.gpu))
+        return psu_candidates_for(need, rows, lambda psu, kind: psu['price'])
 
     def test_gold_is_required_even_if_bronze_is_cheaper(self):
         rows = [dict(id='bronze', name='PSU 850W 80 PLUS Bronze', watt=850, price=30000),
@@ -62,27 +72,27 @@ class PowerRequirementsTests(unittest.TestCase):
                            ('gpu_rtx5080', 850), ('gpu_rtx5090', 1000),
                            ('gpu_rx7700xt', 700), ('gpu_rx9070xt', 750)]:
             with self.subTest(gpu=key):
-                self.assertGreaterEqual(rec.recommended_psu_watt(self.cpu, part('gpu', key)), floor)
+                self.assertGreaterEqual(recommended_psu_watt(self.cpu, part('gpu', key)), floor)
 
     def test_high_power_cpu_and_gpu_need_more_than_gpu_minimum(self):
         cpu = part('cpu', 'cpu_i9_14900k')
-        self.assertEqual(1200, rec.recommended_psu_watt(cpu, part('gpu', 'gpu_rtx5090')))
-        self.assertGreaterEqual(rec.recommended_psu_watt(cpu, part('gpu', 'gpu_rtx5080')), 900)
+        self.assertEqual(1200, recommended_psu_watt(cpu, part('gpu', 'gpu_rtx5090')))
+        self.assertGreaterEqual(recommended_psu_watt(cpu, part('gpu', 'gpu_rtx5080')), 900)
 
     def test_retail_reference_preserves_power_requirements(self):
         cpu = dict(id='retail-cpu', performance_ref_id='cpu_i9_14900k', tdp=125)
         gpu = dict(id='retail-gpu', performance_ref_id='gpu_rtx5090', tdp=575)
-        self.assertEqual(1200, rec.recommended_psu_watt(cpu, gpu))
+        self.assertEqual(1200, recommended_psu_watt(cpu, gpu))
 
     def test_explicit_higher_board_power_and_psu_requirement_are_preserved(self):
         gpu = dict(self.gpu, board_power_watt=350, recommended_psu_watt=1000)
-        self.assertGreaterEqual(rec.recommended_psu_watt(self.cpu, gpu), 1000)
+        self.assertGreaterEqual(recommended_psu_watt(self.cpu, gpu), 1000)
         cpu = dict(self.cpu, max_power_watt=300)
-        self.assertGreaterEqual(rec.recommended_psu_watt(cpu, gpu), 1000)
+        self.assertGreaterEqual(recommended_psu_watt(cpu, gpu), 1000)
 
     def test_product_specific_requirement_in_retail_specs_is_applied(self):
         gpu = dict(self.gpu, spec_text='소비전력: 320W / 권장파워: 850W 이상 / 전원 포트: 16핀')
-        self.assertGreaterEqual(rec.recommended_psu_watt(self.cpu, gpu), 850)
+        self.assertGreaterEqual(recommended_psu_watt(self.cpu, gpu), 850)
 
     def test_inventory_filters_quality_before_cheapest_per_watt_bucketing(self):
         rows = []
@@ -94,11 +104,11 @@ class PowerRequirementsTests(unittest.TestCase):
                              image_url=f'https://img.danuri.io/psu-{index}.jpg',
                              price_source='danawa_live', price_status='verified',
                              price_checked_at=datetime.now(timezone.utc).isoformat()))
-        with patch.object(rec.product_browser, 'market_products_response',
+        with patch.object(product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': rows if kind == 'psu' else []}), \
              patch_saved_products(), \
-             patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
-            found = rec.verified_recommendation_inventory()['psu']
+             patch.object(inventory, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
+            found = inventory.verified_recommendation_inventory()['psu']
         self.assertEqual(['Gold'], [p['id'] for p in found])
 
     def test_processor_power_is_the_most_it_may_draw(self):
@@ -211,8 +221,8 @@ class PowerSummaryTests(unittest.TestCase):
                      'psu': supplies, 'storage': [part('storage', 'ssd_1tb_gen3')]}
         with patch.object(database, 'db_lookup_price', return_value=None), \
              patch.object(database, 'db_lookup_price_info', return_value=None):
-            plans = rec.build_tier_candidates({'budget_mode': 'unlimited', 'resolution': '2160', 'game': 'cyberpunk2077'}, 'high',
-                                              random.Random(0), inventory=inventory)
+            plans = build_tier_candidates({'budget_mode': 'unlimited', 'resolution': '2160', 'game': 'cyberpunk2077'}, 'high',
+                                          inventory=inventory)
         self.assertEqual({supplies[3]['id']}, {plan['parts']['psu']['id'] for plan in plans})
         self.assertEqual({('pass', 850, 'pass')}, {tuple(plan['power'][field] for field in ('status', 'required_watt', 'cable_status'))
                                                    for plan in plans})

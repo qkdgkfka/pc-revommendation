@@ -1,78 +1,74 @@
-"""Small, dated Steam survey snapshot used only as a GPU popularity tie-breaker."""
+"""Save which desktop graphics cards the participants of the Steam survey use, in `data/steam_gpu_usage.json`.
+
+    python3 steam_hardware.py
+
+The server does not read the file: recommendations never wait for Steam.
+"""
+from __future__ import annotations
+
 from datetime import datetime, timezone
 from html import unescape
 import json
-from pathlib import Path
 import re
+from typing import Any, Dict
 
-from atomic_files import write_atomically
-from downloads import download_source
+from pcbuilder.common.downloads import download_source
+from pcbuilder.common.files import write_atomically
+from pcbuilder.paths import DATA_DIR
 
-SOURCE_URL = "https://store.steampowered.com/hwsurvey/videocard/"
-SNAPSHOT_PATH = Path(__file__).resolve().parent / "data" / "steam_gpu_usage.json"
+SOURCE_URL = 'https://store.steampowered.com/hwsurvey/videocard/'
+SNAPSHOT_PATH = DATA_DIR / 'steam_gpu_usage.json'
+
+_MONTH = re.compile(r'Hardware (?:&amp;|&) Software Survey:\s*([A-Za-z]+)\s+(\d{4})')
+_TABLE_START = 'ALL VIDEO CARDS'
+_TABLE_END = re.compile(r'class="substats_col_left col_header"[^>]*>DIRECTX', re.I)
+_ROW = re.compile(r'<div\s+class="substats_row\s+row_\d+"[^>]*>')
+_NAME = re.compile(r'<div\s+class="hws_flex"[^>]*>.*?<span[^>]*>(.*?)</span>', re.S)
+_SHARE = re.compile(r'class="substats_col_month_last_pct"[^>]*>\s*(?:<strong>)?\s*([0-9.]+)%')
+_MODEL = re.compile(r'\b(rtx|gtx|rx)\s*(\d{3,5})\s*(ti\s*super|super|ti|xtx|xt|gre)?\b')
 
 
-def gpu_key(name):
-    text = str(name or "").lower()
-    if any(token in text for token in ("laptop", "notebook", "mobile")):
-        return ""
-    match = re.search(r"\b(rtx|gtx|rx)\s*(\d{3,5})\s*(ti\s*super|super|ti|xtx|xt|gre)?\b", text)
-    return "".join(match.groups(default="")).replace(" ", "") if match else ""
+def gpu_key(name: Any) -> str:
+    """Return a model such as 'rtx4070tisuper', or '' for a notebook or an unknown card."""
+    text = str(name or '').lower()
+    model = _MODEL.search(text)
+    if not model or any(word in text for word in ('laptop', 'notebook', 'mobile')):
+        return ''
+    return ''.join(model.groups(default='')).replace(' ', '')
 
 
-def parse_steam_survey(html):
-    heading = re.search(r"Hardware &amp; Software Survey:\s*([A-Za-z]+)\s+(\d{4})|Hardware & Software Survey:\s*([A-Za-z]+)\s+(\d{4})", html)
-    if not heading:
-        raise ValueError("Steam survey month was not found")
-    month, year = heading.group(1, 2) if heading.group(1) else heading.group(3, 4)
-    month_number = datetime.strptime(month, "%B").month
-    start = html.index("ALL VIDEO CARDS")
-    end_match = re.search(r'class="substats_col_left col_header"[^>]*>DIRECTX', html[start:], re.I)
-    section = html[start:start + end_match.start()] if end_match else html[start:]
-    rows = re.split(r'<div\s+class="substats_row\s+row_\d+"[^>]*>', section)[1:]
-    cards = {}
-    for row in rows:
-        label = re.search(r'<div\s+class="hws_flex"[^>]*>.*?<span[^>]*>(.*?)</span>', row, re.S)
-        value = re.search(r'class="substats_col_month_last_pct"[^>]*>\s*(?:<strong>)?\s*([0-9.]+)%', row)
-        if not label or not value:
-            continue
-        name = unescape(re.sub(r"<[^>]+>", "", label.group(1))).strip()
+def parse_steam_survey(html: str) -> Dict[str, Any]:
+    """Read the table of all cards. An incomplete page raises ValueError."""
+    published = _MONTH.search(html)
+    if not published:
+        raise ValueError('Steam survey month was not found')
+    year, month = published[2], datetime.strptime(published[1], '%B').month
+    table = _TABLE_END.split(html[html.index(_TABLE_START):], maxsplit=1)[0]
+    cards: Dict[str, Dict[str, Any]] = {}
+    for row in _ROW.split(table)[1:]:
+        label, share = _NAME.search(row), _SHARE.search(row)
+        name = unescape(re.sub(r'<[^>]+>', '', label[1])).strip() if label else ''
         key = gpu_key(name)
-        if key and key not in cards:
-            cards[key] = {"name": name, "share_percent": float(value.group(1))}
+        if key and share:
+            cards.setdefault(key, {'name': name, 'share_percent': float(share[1])})
     if len(cards) < 10:
-        raise ValueError("Steam survey table was incomplete")
+        raise ValueError('Steam survey table was incomplete')
     return {
-        "source_url": SOURCE_URL,
-        "survey_month": f"{year}-{month_number:02d}",
-        "survey_label": f"{year}년 {month_number}월",
-        "population": "Steam 하드웨어 설문 참여 사용자 · 전체 그래픽카드 표",
-        "note": "전체 PC 사용자의 전수 통계가 아니며, 점유율은 성능 지표가 아닙니다. 노트북 GPU는 데스크톱 추천에서 제외합니다.",
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "cards": cards,
+        'source_url': SOURCE_URL,
+        'survey_month': f'{year}-{month:02d}',
+        'survey_label': f'{year}년 {month}월',
+        'population': 'Steam 하드웨어 설문 참여 사용자 · 전체 그래픽카드 표',
+        'note': '전체 PC 사용자의 전수 통계가 아니며, 점유율은 성능 지표가 아닙니다. 노트북 GPU는 데스크톱 추천에서 제외합니다.',
+        'fetched_at': datetime.now(timezone.utc).isoformat(),
+        'cards': cards,
     }
 
 
-def _load_snapshot():
-    try:
-        return json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"source_url": SOURCE_URL, "cards": {}}
-
-
-_SNAPSHOT = _load_snapshot()
-
-
-def steam_gpu_share(name):
-    return float(_SNAPSHOT.get("cards", {}).get(gpu_key(name), {}).get("share_percent", 0.0))
-
-
-def steam_survey_metadata():
-    return {key: value for key, value in _SNAPSHOT.items() if key != "cards"}
-
-
-if __name__ == "__main__":
-    # Deliberately manual: recommendation requests never wait for Steam.
-    snapshot = parse_steam_survey(download_source(SOURCE_URL, timeout=10).data.decode("utf-8"))
+def main() -> None:
+    snapshot = parse_steam_survey(download_source(SOURCE_URL, timeout=10).data.decode('utf-8'))
     write_atomically(SNAPSHOT_PATH, json.dumps(snapshot, ensure_ascii=False, indent=2))
     print(f"Saved {len(snapshot['cards'])} desktop GPU usage rows ({snapshot['survey_month']})")
+
+
+if __name__ == '__main__':
+    main()

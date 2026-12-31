@@ -1,93 +1,89 @@
-import { customFpsKey, fpsRequestPart } from "../domain/performance.js";
-import { RequestError, errorMessage, runRequest } from "./requests.js";
-const FPS_CACHE_LIMIT = 64;
+import { RequestError, runRequest, settled, unsuccessful } from "./requests.js";
+
+const CACHE_LIMIT = 64;
+
+export const noFps = () => ({ key: "", data: null, ...settled() });
+
+/** Describe a part to the server, which knows those of its own catalog by their id. */
+function requestPart(part) {
+  if (!part.performance_ref_id) return part.id || "";
+  return {
+    id: part.id,
+    performance_ref_id: part.performance_ref_id,
+    name: part.name,
+    // The server only reads these fields for RAM, where the retail kit's
+    // capacity/speed is relevant to the estimate.
+    gb: part.gb,
+    type: part.type,
+    speed: part.speed,
+  };
+}
+
+/** The frame rate of the parts that the visitor has selected. */
 export function createManualFps({
   getState,
   publish,
   requests,
   json,
-  timeout,
+  timeout = 20000,
 }) {
-  const fpsCache = new Map();
-  const cancelFps = () => {
+  const cache = new Map();
+  const show = (fps) => publish({ fps: { ...noFps(), ...fps } });
+
+  /** Keep the estimate as the newest one, and forget the one that was not used for the longest time. */
+  function remember(key, data) {
+    cache.delete(key);
+    cache.set(key, data);
+    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
+  }
+
+  function cancelFps() {
     requests.cancel("fps");
-    if (getState().fps.loading)
-      publish({ fps: { ...getState().fps, loading: false } });
-  };
+    const { fps } = getState();
+    if (fps.loading) publish({ fps: { ...fps, loading: false } });
+  }
+
   function estimateFps(force = false) {
-    const { gpu, cpu, ram } = getState().selected;
-    if (getState().csMode !== "game" || !gpu || !cpu || !ram) {
+    const { selected, csMode, csGame, csRes, refresh } = getState();
+    const { gpu, cpu, ram } = selected;
+    if (csMode !== "game" || !gpu || !cpu || !ram) {
       cancelFps();
-      publish({
-        fps: { key: "", data: null, loading: false, error: "", kind: "" },
-      });
+      show({});
       return Promise.resolve();
     }
-    const key = customFpsKey(
-      gpu,
-      cpu,
-      ram,
-      getState().csGame,
-      getState().csRes,
-      getState().refresh,
-    );
-    if (!force && fpsCache.has(key)) {
-      const cached = fpsCache.get(key);
-      fpsCache.delete(key);
-      fpsCache.set(key, cached);
-      publish({
-        fps: {
-          key,
-          data: cached,
-          loading: false,
-          error: "",
-          kind: "",
-        },
-      });
+    const key = [gpu.id, cpu.id, ram.id, csGame, csRes, refresh].join("|");
+    if (!force && cache.has(key)) {
+      const data = cache.get(key);
+      remember(key, data);
+      show({ key, data });
       return Promise.resolve();
     }
     const payload = {
-      gpu: fpsRequestPart(gpu),
-      cpu: fpsRequestPart(cpu),
-      ram: fpsRequestPart(ram),
-      game: getState().csGame,
-      resolution: getState().csRes,
-      refresh: getState().refresh,
+      gpu: requestPart(gpu),
+      cpu: requestPart(cpu),
+      ram: requestPart(ram),
+      game: csGame,
+      resolution: csRes,
+      refresh,
       tier: "mid",
     };
     const entry = requests.start(
       "fps",
       key,
       (signal) => json("/api/estimate-fps", signal, payload),
-      timeout ?? 20000,
+      timeout,
     );
     return runRequest(entry, {
-      onStart: () =>
-        publish({
-          fps: { key, data: null, loading: true, error: "", kind: "" },
-        }),
-      onSuccess: (data) => {
-        if (!data.fps)
+      onStart: () => show({ key, loading: true }),
+      onSuccess: ({ fps }) => {
+        if (!fps)
           throw new RequestError("empty", "해당 구성의 FPS 자료가 없습니다.");
-        fpsCache.delete(key);
-        fpsCache.set(key, data.fps);
-        if (fpsCache.size > FPS_CACHE_LIMIT)
-          fpsCache.delete(fpsCache.keys().next().value);
-        publish({
-          fps: { key, data: data.fps, loading: false, error: "", kind: "" },
-        });
+        remember(key, fps);
+        show({ key, data: fps });
       },
-      onError: (error) =>
-        publish({
-          fps: {
-            key,
-            data: null,
-            loading: false,
-            error: errorMessage(error),
-            kind: error.kind || "upstream",
-          },
-        }),
+      onError: (error) => show({ key, ...unsuccessful(error) }),
     });
   }
+
   return { estimateFps, cancelFps };
 }

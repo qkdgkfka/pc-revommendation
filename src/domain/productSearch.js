@@ -1,4 +1,4 @@
-import aliases from "../../product_search_aliases.json" with { type: "json" };
+import aliases from "../../data/product_search_aliases.json" with { type: "json" };
 
 const aliasSeparator = /[\s._-]+/g;
 const aliasKey = (value) => value.replace(aliasSeparator, "");
@@ -40,12 +40,13 @@ function literalSearchText(value) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
 const rawSearchText = (value) =>
   String(value || "")
     .normalize("NFKC")
     .toLowerCase();
 
-export function normalizeSearchText(value) {
+function normalizeSearchText(value) {
   return literalSearchText(
     rawSearchText(value).replace(aliasPattern, (alias) =>
       aliasKeys.get(aliasKey(alias)),

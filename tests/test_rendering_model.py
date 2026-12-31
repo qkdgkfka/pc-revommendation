@@ -2,9 +2,9 @@
 import unittest
 from unittest.mock import patch
 
-import rendering_model as model
-from graphics_estimates import graphics_scenarios
-from server_catalogs import CATALOGS
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.performance import rendering_model as model
+from pcbuilder.performance.graphics_estimates import graphics_scenarios
 
 NVIDIA, AMD = {'id': 'gpu_rtx5070', 'name': 'GeForce RTX 5070'}, {'id': 'gpu_rx9070', 'name': 'Radeon RX 9070'}
 
@@ -85,13 +85,13 @@ class RenderingModelTests(unittest.TestCase):
         self.assertGreater(unknown.uncertainty, known.uncertainty)
 
     def test_measurement_of_a_review_proves_support(self):
-        with patch('graphics_estimates.feature_support', return_value={}):
+        with patch('pcbuilder.performance.graphics_estimates.feature_support', return_value={}):
             self.assertIn('upscale', modes(NVIDIA, 'kingdom_come_deliverance2', '1440', native(100)))
             self.assertNotIn('upscale', modes(NVIDIA, 'terraria', '1440', native(100)))
 
     def test_explicit_absence_of_support_wins(self):
         listed = {'cyberpunk2077': {'dlss': False, 'fg': False, 'mfg': False, 'matched_name': 'Cyberpunk 2077'}}
-        with patch('graphics_estimates.feature_support', return_value=listed):
+        with patch('pcbuilder.performance.graphics_estimates.feature_support', return_value=listed):
             self.assertNotIn('upscale', modes(NVIDIA, 'cyberpunk2077', '1440', native(100)))
 
     def test_reviewed_features_add_to_the_lists_of_the_makers(self):

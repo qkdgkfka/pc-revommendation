@@ -105,6 +105,14 @@ button:active:not(:disabled) {
   background-size: 200% 100%;
   animation: shim 1.6s ease-in-out infinite;
 }
+@keyframes shim {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
 .motion-skeleton > span {
   height: 64px;
   border-radius: 12px;

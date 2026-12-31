@@ -1,6 +1,10 @@
-import { BUILDER_PARTS, withPartType } from "../domain/products.js";
-import { recommendationDefaults, gameCategoryFor } from "./initialState.js";
-import { RequestError, errorMessage, runRequest } from "./requests.js";
+import { BUILDER_PARTS, withPartType } from "../domain/parts.js";
+import { gameCategoryFor, recommendationDefaults } from "./initialState.js";
+import { RequestError, runRequest, settled, unsuccessful } from "./requests.js";
+
+// A recommendation can only be edited when it names these parts.
+const NEEDED_PARTS = ["gpu", "cpu", "ram", "mb", "storage", "psu"];
+
 export function createRecommendations({
   getState,
   publish,
@@ -9,134 +13,119 @@ export function createRecommendations({
   json,
   cancelFps,
   loadProducts,
-  timeout,
+  timeout = 30000,
 }) {
-  function recommend() {
-    const payload = {
-      budget_mode: getState().budgetMode,
-      budget: getState().budgetMode === "unlimited" ? null : getState().budget,
-      budget_min:
-        getState().budgetMode === "unlimited" ? 0 : getState().budgetMin,
-      budget_max:
-        getState().budgetMode === "unlimited" ? null : getState().budgetMax,
-      resolution: getState().resolution,
-      refresh: getState().refresh,
-      gpu_pref: getState().gpu_pref,
-      gpu_brands: getState().gpu_brands,
-      game: getState().panelMode === "game" ? getState().game : "cyberpunk2077",
-      mode: getState().panelMode,
-      work_profile: getState().panelWork,
+  function criteria() {
+    const state = getState();
+    const unlimited = state.budgetMode === "unlimited";
+    return {
+      budget_mode: state.budgetMode,
+      budget: unlimited ? null : state.budget,
+      budget_min: unlimited ? 0 : state.budgetMin,
+      budget_max: unlimited ? null : state.budgetMax,
+      resolution: state.resolution,
+      refresh: state.refresh,
+      gpu_pref: state.gpu_pref,
+      gpu_brands: state.gpu_brands,
+      game:
+        state.panelMode === "game" ? state.game : recommendationDefaults.game,
+      mode: state.panelMode,
+      work_profile: state.panelWork,
     };
+  }
+
+  function recommend() {
+    const payload = criteria();
     const entry = requests.start(
       "recommendation",
       JSON.stringify(payload),
       (signal) => json("/api/recommend", signal, payload),
-      timeout ?? 30000,
+      timeout,
     );
     return runRequest(entry, {
       onStart: () =>
         publish({
-          recommendation: {
-            loading: true,
-            error: "",
-            kind: "",
-            startedAt: Date.now(),
-          },
+          recommendation: settled({ loading: true, startedAt: Date.now() }),
         }),
       onSuccess: (data) => {
         if (!data.results)
           throw new RequestError("empty", "서버 응답에 추천 결과가 없습니다.");
         publish({
           lastRecommendation: { ...data, input: data.input || payload },
-          recommendation: { loading: false, error: "", kind: "" },
+          recommendation: settled(),
         });
       },
-      onError: (error) =>
-        publish({
-          recommendation: {
-            loading: false,
-            error: errorMessage(error),
-            kind: error.kind || "upstream",
-          },
-        }),
+      onError: (error) => publish({ recommendation: unsuccessful(error) }),
     });
   }
+
   function cancelRecommendation() {
     requests.cancel("recommendation");
     publish({
-      recommendation: {
-        loading: false,
+      recommendation: settled({
         error: "분석을 취소했습니다. 조건을 유지했으니 다시 분석할 수 있어요.",
         kind: "cancelled",
-      },
+      }),
     });
   }
+
   function resetRecommendation() {
     requests.cancel("recommendation");
     requests.cancel("fps");
     publish({
       ...recommendationDefaults,
-      gpu_brands: [],
       lastRecommendation: null,
-      recommendation: { loading: false, error: "", kind: "" },
+      recommendation: settled(),
       fps: { ...getState().fps, loading: false },
     });
   }
+
+  /** Take over a recommended build into the manual builder, together with what it was made for. */
   function importRecommendation(tier) {
-    if (getState().recommendation.loading) return false;
-    const recommendation = getState().lastRecommendation?.results?.[tier],
-      parts = recommendation?.parts;
-    if (
-      !["gpu", "cpu", "ram", "mb", "storage", "psu"].every(
-        (type) => parts?.[type]?.id,
-      )
-    ) {
+    const state = getState();
+    if (state.recommendation.loading) return false;
+    const { results, input = {} } = state.lastRecommendation || {};
+    const parts = results?.[tier]?.parts;
+    if (!NEEDED_PARTS.every((type) => parts?.[type]?.id)) {
       publish({
-        recommendation: {
-          loading: false,
+        recommendation: settled({
           error: "가져올 추천 사양을 찾지 못했습니다.",
           kind: "empty",
-        },
+        }),
       });
       return false;
     }
     requests.cancel("prices");
     cancelFps();
-    const input = getState().lastRecommendation.input || {};
-    const selected = {},
-      pinned = { ...getState().pinned };
-    for (const meta of BUILDER_PARTS) {
-      const part = parts[meta.key];
-      if (part?.id) {
-        selected[meta.key] = withPartType([part], meta.key)[0];
-        pinned[meta.key] = {
-          ...(pinned[meta.key] || {}),
-          [part.id]: selected[meta.key],
-        };
-      }
+    const selected = {};
+    const pinned = { ...state.pinned };
+    for (const { key } of BUILDER_PARTS) {
+      if (!parts[key]?.id) continue;
+      const [part] = withPartType([parts[key]], key);
+      selected[key] = part;
+      pinned[key] = { ...pinned[key], [part.id]: part };
     }
+    const game = input.game || state.game;
     update({
       selected,
       pinned,
       csGpuMakers: [],
-      builderFilters: { ...getState().builderFilters, gpu: {} },
+      builderFilters: { ...state.builderFilters, gpu: {} },
       productQuery: "",
       productDraft: "",
-      csRes: input.resolution || getState().resolution,
-      refresh: Number(input.refresh) || getState().refresh,
-      csGame: input.game || getState().game,
-      csGameCategory: gameCategoryFor(
-        input.game || getState().game,
-        getState().games,
-      ),
-      csWork: input.work_profile || getState().panelWork,
-      csMode: input.mode || getState().panelMode,
+      csRes: input.resolution || state.resolution,
+      refresh: Number(input.refresh) || state.refresh,
+      csGame: game,
+      csGameCategory: gameCategoryFor(game, state.games),
+      csWork: input.work_profile || state.panelWork,
+      csMode: input.mode || state.panelMode,
       builderPart: "gpu",
       activeView: "custom",
     });
     void loadProducts("gpu");
     return true;
   }
+
   return {
     recommend,
     cancelRecommendation,

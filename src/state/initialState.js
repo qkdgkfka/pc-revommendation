@@ -1,12 +1,16 @@
 import { referenceCatalogs } from "../domain/referenceCatalog.js";
 import {
+  GAME_CATEGORIES,
   GAME_OPTIONS,
   WORK_PROFILES,
-  GAME_CATEGORIES,
 } from "../domain/options.js";
-import { seedCatalogItems, withPartType } from "../domain/products.js";
+import { withPartType } from "../domain/parts.js";
+import { seedCatalogItems } from "../domain/prices.js";
 import { initialFpsCalculator } from "./fpsCalculator.js";
+import { noFps } from "./manualFps.js";
 import { noPartsCheck } from "./partsCheck.js";
+import { settled } from "./requests.js";
+
 export const recommendationDefaults = {
   budgetMode: "soft",
   budget: 2000000,
@@ -21,10 +25,15 @@ export const recommendationDefaults = {
   panelMode: "game",
   panelWork: "video_4k",
 };
+
+export const catalogItems = (items, type) =>
+  seedCatalogItems(withPartType(items, type));
+
 export function initialState(catalogs = referenceCatalogs) {
   return {
     activeView: "ai",
     ...recommendationDefaults,
+    // The choices of the manual builder start with "cs".
     csMode: "game",
     csRes: "1080",
     csGame: "cyberpunk2077",
@@ -46,32 +55,33 @@ export function initialState(catalogs = referenceCatalogs) {
     catalogs: Object.fromEntries(
       Object.entries(catalogs).map(([type, items]) => [
         type,
-        seedCatalogItems(withPartType(structuredClone(items), type)),
+        catalogItems(structuredClone(items), type),
       ]),
     ),
     games: structuredClone(GAME_OPTIONS),
     workProfiles: structuredClone(WORK_PROFILES),
     lastRecommendation: null,
-    recommendation: { loading: false, error: "", kind: "" },
-    fps: { key: "", loading: false, data: null, error: "", kind: "" },
+    recommendation: settled(),
+    fps: noFps(),
     fpsCalculator: initialFpsCalculator(),
     partsCheck: noPartsCheck(),
     priceHistory: {}, // By part id: {points, loading, error}.
     catalogError: "",
   };
 }
+
+const CATEGORY_WORDS = [
+  ["fps", /fps|경쟁/],
+  ["subculture", /서브컬쳐/],
+  ["openworld", /오픈월드/],
+  ["aaa", /aaa|goty/],
+];
+
+/** The category of a game: its own one if it is known, else the one that its group suggests. */
 export function gameCategoryFor(gameId, games = GAME_OPTIONS) {
-  const item = games.find((game) => game.id === gameId);
-  if (item?.category && GAME_CATEGORIES.some((c) => c.id === item.category))
-    return item.category;
-  const group = String(item?.group || "").toLowerCase();
-  return /fps|경쟁/.test(group)
-    ? "fps"
-    : /서브컬쳐/.test(group)
-      ? "subculture"
-      : /오픈월드/.test(group)
-        ? "openworld"
-        : /aaa|goty/.test(group)
-          ? "aaa"
-          : "game";
+  const game = games.find(({ id }) => id === gameId);
+  if (GAME_CATEGORIES.some(({ id }) => id === game?.category))
+    return game.category;
+  const group = String(game?.group || "").toLowerCase();
+  return CATEGORY_WORDS.find(([, words]) => words.test(group))?.[0] || "game";
 }

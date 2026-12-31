@@ -1,0 +1,52 @@
+.graphics-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+.graphics-mode {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--pc-blue-line);
+  border-radius: var(--pc-radius-sm);
+  background: #fff;
+  line-height: 1.6;
+}
+.graphics-mode > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.graphics-mode-heading strong {
+  font-size: var(--pc-text-md);
+}
+.graphics-method {
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: var(--pc-soft);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+}
+.graphics-mode-value {
+  margin-top: 6px;
+  color: var(--pc-blue-hover);
+}
+.graphics-mode-value strong {
+  font-size: 19px;
+  font-weight: 700;
+}
+.graphics-mode p,
+.graphics-panel > p,
+.graphics-mode-value span {
+  margin: 6px 0 0;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.graphics-panel .graphics-footnote {
+  margin: 0;
+}

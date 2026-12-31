@@ -17,12 +17,13 @@ from urllib.parse import unquote, urljoin
 
 from bs4 import BeautifulSoup
 
-from atomic_files import write_atomically
-from downloads import download_source
+from pcbuilder.common.downloads import download_source
+from pcbuilder.common.files import write_atomically
+from pcbuilder.paths import DATA_DIR
 
 GN_URL = "https://gamersnexus.net/gpus/nvidia-selling-lies-rtx-5070-founders-edition-review-benchmarks"
 GEEK_URL = "https://geekawhat.com/nvidia-geforce-rtx-5070-review/"
-DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "game_benchmarks.json"
+DEFAULT_OUTPUT = DATA_DIR / "game_benchmarks.json"
 
 # Each rule identifies a single GPU and a single reported AVG FPS, not a
 # percentage comparison, chart OCR guess, generated frame rate, or GPU index.
@@ -229,7 +230,7 @@ def crawl(output=DEFAULT_OUTPUT):
                 snapshot[key] = previous[key]
     write_atomically(output, json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n")
     if output.resolve() == DEFAULT_OUTPUT.resolve():
-        from game_database import save_snapshot
+        from pcbuilder.performance.game_database import save_snapshot
         save_snapshot(snapshot)
     return snapshot
 

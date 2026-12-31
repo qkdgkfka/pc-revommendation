@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { dayText, percentText, pointNote } from "../../domain/priceTrend.js";
-import { money } from "../../domain/products.js";
+import { money } from "../../domain/prices.js";
 import { useBrowserLayoutEffect } from "../motion/motion.js";
 import { dayTicks, priceRange, priceTicks, shortPrice } from "./scales.js";
 import "./price.css";
@@ -25,6 +25,7 @@ function runsOf(points) {
   });
   return runs;
 }
+
 const comparison = (price, average) =>
   Math.abs(price / average - 1) < 0.005
     ? "평균과 비슷해요"

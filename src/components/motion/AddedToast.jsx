@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BUILDER_PARTS } from "../../domain/products.js";
+import { BUILDER_PARTS } from "../../domain/parts.js";
 import { Icon } from "../Controls.jsx";
 
 const SHOWN_FOR = 1900;

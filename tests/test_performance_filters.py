@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-import product_filters as filters
+from pcbuilder.products import product_filters as filters
 
 
 class FilterPerformanceTests(unittest.TestCase):

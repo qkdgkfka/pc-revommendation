@@ -1,13 +1,15 @@
-from backend_patch import patch_backend, patch_saved_products
 import unittest
 from unittest.mock import patch
-from pcbuilder import catalog, product_browser
-from pcbuilder.cache import MemoryCache
-from pcbuilder.quote_rules import market_component_name_valid
-from product_filters import FIELDS, normalize_specs, matches_specs, facets
-from product_metadata import gpu_maker_normalize
-from product_search import product_matches_query
-from product_specs import with_stated_facts
+
+from backend_patch import patch_backend, patch_saved_products
+from pcbuilder.common.cache import MemoryCache
+from pcbuilder.products.graphics_names import gpu_maker_normalize
+from pcbuilder.products.product_filters import facets, FIELDS, matches_specs, normalize_specs
+from pcbuilder.products.product_search import product_matches_query
+from pcbuilder.products.product_specs import with_stated_facts
+from pcbuilder.shops import product_browser
+from pcbuilder.shops.quote_rules import market_component_name_valid
+from pcbuilder.web import catalog
 import services as s
 
 class ProductFilterTests(unittest.TestCase):

@@ -1,10 +1,8 @@
-from backend_patch import patch_backend
-import random
 import unittest
-from unittest.mock import patch
 
+from backend_patch import patch_backend
+from pcbuilder.hardware.component_compatibility import platform_compatibility
 import services as server
-from component_compatibility import platform_compatibility
 
 
 def component(kind, identifier):
@@ -62,16 +60,18 @@ class RecommendationExclusionsTests(unittest.TestCase):
             self.assertFalse(server.is_recommendable_gpu({field: value}))
         for name in ("RTX 4060", "RTX 5070", "AMD RX 7900 XT"):
             self.assertTrue(server.is_recommendable_gpu({"name": name}))
+        request = server.RecommendationRequest.from_payload({"resolution": "1440", "refresh": 144})
         for tier in ("low", "mid", "high"):
-            self.assertTrue(all(server.is_recommendable_gpu(p) for p in server.tier_component_pools(tier, "1440", 144, "ANY")[1]))
+            self.assertTrue(all(map(server.is_recommendable_gpu, server.tier_component_pools(request, tier)["gpu"])))
 
     def test_retail_only_rtx30_inventory_never_reenters_fallback(self):
-        gpu = component("gpu", "gpu_rtx3060")
+        cards = [component("gpu", "gpu_rtx3060"), component("gpu", "gpu_rtx4060")]
         with patch_backend(server, "db_lookup_price", return_value=None):
             for tier in ("low", "mid", "high"):
-                result = server.build_tier_candidates({"budget": 1500000, "gpu_market_prices": {gpu["id"]: gpu}}, tier, random.Random(1))
-                self.assertTrue(result)
-                self.assertTrue(all(server.is_recommendable_gpu(plan["parts"]["gpu"]) for plan in result))
+                only_old, both = ({**server.CATALOGS, "gpu": pool} for pool in (cards[:1], cards))
+                self.assertEqual([], server.build_tier_candidates({"budget": 1500000}, tier, inventory=only_old))
+                result = server.build_tier_candidates({"budget": 1500000}, tier, inventory=both)
+                self.assertEqual({"gpu_rtx4060"}, {plan["parts"]["gpu"]["id"] for plan in result})
                 self.assertTrue(all(plan["compatibility"]["compatible"] for plan in result))
 
     def test_shared_fps_evaluation_reuses_measurements_across_tiers(self):
@@ -81,7 +81,7 @@ class RecommendationExclusionsTests(unittest.TestCase):
         cpu = component("cpu", "cpu_r5_7600")
         ram = component("ram", "ram_32_ddr5")
         with patch_backend(server, "estimate_fps_bundle", wraps=server.estimate_fps_bundle) as estimate:
-            results = [server.CandidateEvaluationCache(request, {}, [], [], shared).fps_for(gpu, cpu, ram)
+            results = [server.CandidateEvaluationCache(request, server.PartPrices(), [], [], shared).fps_for(gpu, cpu, ram)
                        for tier in ("low", "mid", "high")]
         self.assertEqual(1, estimate.call_count)
         self.assertEqual(results[0]["fps_by_option"], results[2]["fps_by_option"])

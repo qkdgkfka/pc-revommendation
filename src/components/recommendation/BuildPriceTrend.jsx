@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { useApp } from "../../state/context.jsx";
+import { displayName } from "../../domain/names.js";
+import { BUILDER_PARTS } from "../../domain/parts.js";
+import { effectivePrice, money } from "../../domain/prices.js";
 import {
   averageText,
   buildTrend,
@@ -9,12 +11,7 @@ import {
   priceTrend,
   priceVerdict,
 } from "../../domain/priceTrend.js";
-import {
-  BUILDER_PARTS,
-  displayName,
-  effectivePrice,
-  money,
-} from "../../domain/products.js";
+import { useApp } from "../../state/context.jsx";
 import { Button, Icon } from "../Controls.jsx";
 import Dialog from "../Dialog.jsx";
 import PriceChart from "../price/PriceChart.jsx";
@@ -104,9 +101,19 @@ export default function BuildPriceTrend({ title, parts }) {
       <div className="build-trend is-loading" aria-hidden="true" />
     );
   const verdict = priceVerdict(trend, today, true);
+  const average = trend.missing === "few" ? null : trend.average;
   const label = `${title} 전체 부품의 날짜별 가격 합계`;
   return (
     <section className="build-trend" aria-label="전체 가격 추이">
+      <h5>가격 추이</h5>
+      <p className="build-trend-summary">
+        부품 전체 합계 <b>{money(trend.now.price)}</b>
+        {average ? (
+          <>
+            {" · "}평균 <b>{averageText(average)}</b>
+          </>
+        ) : null}
+      </p>
       <header>
         <PriceVerdict verdict={verdict} />
         <Button
@@ -120,7 +127,7 @@ export default function BuildPriceTrend({ title, parts }) {
       </header>
       <PriceChart
         points={trend.points}
-        average={trend.missing === "few" ? null : trend.average}
+        average={average}
         label={label}
         compact
       />

@@ -1,5 +1,4 @@
 """Prices are kept day by day, and a short record is only continued with what its model cost."""
-from backend_patch import patch_saved_products
 from datetime import date, timedelta
 from email.message import Message
 import gzip
@@ -10,11 +9,12 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-import market_catalog
-import price_history as history
-from pcbuilder import http
-from pcbuilder.price_trend import MAX_PRODUCTS, earlier_prices, price_history_response
 from scripts import bundle_price_history
+
+from backend_patch import patch_saved_products
+from pcbuilder.prices.price_trend import MAX_PRODUCTS, earlier_prices, price_history_response
+from pcbuilder.shops import market_catalog, price_history as history
+from pcbuilder.web import http
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -1,6 +1,6 @@
 # CPU·메인보드·메모리 호환성 기준
 
-2026-12-30 적용. 구현: `component_compatibility.py`, 제조사 자료: `hardware_facts.py`, 상품 정보 해석: `product_specs.py`.
+2026-12-30 적용. 구현: `pcbuilder/hardware/component_compatibility.py`, 제조사 자료: `pcbuilder/catalogs/hardware_facts.py`, 상품 정보 해석: `pcbuilder/products/product_specs.py`.
 자동 추천과 직접 견적(`POST /api/compatibility`)이 같은 규칙을 쓴다.
 
 ## 판정

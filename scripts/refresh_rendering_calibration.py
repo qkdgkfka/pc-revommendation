@@ -1,24 +1,25 @@
 """Refresh reviewed SR/FG pairs independently of the native benchmark database."""
 import argparse
-import hashlib
 import json
+from pathlib import Path
 import re
 import sys
-import unicodedata
-from datetime import datetime, timezone
-from pathlib import Path
 
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atomic_files import write_atomically
-from downloads import download_source
+from pcbuilder.common.downloads import download_source  # noqa: E402
+from pcbuilder.common.files import write_atomically  # noqa: E402
+from pcbuilder.performance.rendering_calibration import CALIBRATION_PATH, snapshot_quality_pairs  # noqa: E402
+from scripts.game_sources import canonical, now, official_names, sha256  # noqa: E402
 
 CB = "https://www.computerbase.de/artikel/grafikkarten/amd-fsr-nvidia-dlss-frame-generation-vergleich.86978/"
 CB5090 = "https://www.computerbase.de/artikel/grafikkarten/nvidia-geforce-rtx-5090-test.91081/seite-8"
 CB5060 = "https://www.computerbase.de/artikel/grafikkarten/nvidia-geforce-rtx-5060-test.92811/seite-6"
 AMD = "https://www.amd.com/en/products/graphics/technologies/fidelityfx/supported-games.html"
+# Names that AMD writes differently than other makers.
+AMD_NAMES = {"dying_light2": "Dying Light 2 Stay Human: Reloaded Edition", "god_of_war_ragnarok": "God of War Ragnarök"}
 
 
 def average_values(chart):
@@ -34,8 +35,8 @@ def average_values(chart):
 def chart_metadata(chart, url, game, resolution, conditions):
     return dict(game=game, resolution=resolution, source_url=url,
                 source_section=chart["data-title"], conditions=conditions,
-                evidence_sha256=hashlib.sha256(str(chart).encode()).hexdigest(),
-                collected_at=datetime.now(timezone.utc).isoformat(),
+                evidence_sha256=sha256(str(chart)),
+                collected_at=now(),
                 metric="average display FPS", usage="relative paired calibration; not an exact target measurement")
 
 
@@ -96,42 +97,31 @@ def dlss4_pairs(raw, url):
 
 
 def amd_support(raw):
-    from server_catalogs import GAME_OPTIONS
-    from scripts.reviewed_game_sources import ALIASES
-    icons = json.loads((ROOT / "data/game_icons.json").read_text(encoding="utf8"))
-
-    def key(name):
-        return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", name).lower())
-
+    """Return which versions of FSR the tables of AMD list each game under."""
     tables = {}
     for table in BeautifulSoup(raw, "html.parser").select("table"):
         heading = table.find_previous(["h2", "h3", "h4"])
         heading = heading.get_text(" ", strip=True) if heading else ""
         if "FSR" in heading:
-            tables[heading] = {key(cell.get_text(" ", strip=True)) for cell in table.select("td")}
+            tables[heading] = {canonical(cell.get_text(" ", strip=True)) for cell in table.select("td")}
     if not any(re.search(r"FSR.*\b3\b", heading) for heading in tables):
         raise ValueError("AMD support schema changed")
-    aliases = {"dying_light2": "Dying Light 2 Stay Human: Reloaded Edition",
-               "witcher3": "The Witcher 3: Wild Hunt", "god_of_war_ragnarok": "God of War Ragnarök"}
     result = {}
-    for game in GAME_OPTIONS:
-        gid = game["id"]
-        name = aliases.get(gid, ALIASES.get(gid, icons.get(gid, {}).get("name", "")))
-        matches = [heading for heading, names in tables.items() if key(name) in names]
+    for game, name in {**official_names(), **AMD_NAMES}.items():
+        matches = [heading for heading, names in tables.items() if canonical(name) in names]
         versions = [int(match[1]) for heading in matches
                     if (match := re.search(r"FSR[^\d]*([123])\b", heading))]
         # ML/Redstone support is a separate workload, not an FSR3 coefficient.
-        result[gid] = dict(fsr=bool(versions), fg=3 in versions,
+        result[game] = dict(fsr=bool(versions), fg=3 in versions,
             version="FSR " + str(max(versions)) if versions else None,
             matched_name=name if matches else None, source_url=AMD,
             ml_upscale=any("Redstone" in heading for heading in matches),
             ml_fg=any("Frame Generation" in heading for heading in matches),
-            checked_at=datetime.now(timezone.utc).isoformat())
+            checked_at=now())
     return result
 
 
 def main(argv=None):
-    from rendering_calibration import CALIBRATION_PATH, snapshot_quality_pairs
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cached-dir", type=Path)
     parser.add_argument("--output", type=Path, default=CALIBRATION_PATH)
@@ -143,7 +133,7 @@ def main(argv=None):
             raw = (args.cached_dir / (name + ".html")).read_bytes()
         else:
             raw = download_source(url).data
-        sources.append({"url": url, "html_sha256": hashlib.sha256(raw).hexdigest()})
+        sources.append({"url": url, "html_sha256": sha256(raw)})
         return raw
 
     fg, upscale = paired_charts(fetch("cbfsr", CB))
@@ -152,9 +142,9 @@ def main(argv=None):
     if len(dlss4) != 12 or len(doom) != 3:
         raise ValueError("Reviewed DLSS4 chart coverage changed; keep previous file")
     support = amd_support(fetch("amdsupport", AMD))
-    snapshot = json.loads((ROOT / "data/game_benchmarks.json").read_text(encoding="utf8"))
+    snapshot = json.loads((ROOT / "data/game_benchmarks.json").read_text(encoding="utf-8"))
     upscale.extend(snapshot_quality_pairs(snapshot))
-    data = dict(schema_version=1, collected_at=datetime.now(timezone.utc).isoformat(), sources=sources,
+    data = dict(schema_version=1, collected_at=now(), sources=sources,
                 fg_calibration=dlss4 + doom + fg, upscale_calibration=upscale, fsr_support=support)
     write_atomically(args.output, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({"output": str(args.output), "fg_pairs": len(data["fg_calibration"]),

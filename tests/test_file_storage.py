@@ -8,9 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import crawl_data
-import product_images as images
-from atomic_files import write_atomically
-from pcbuilder import database, runtime
+from pcbuilder import runtime
+from pcbuilder.common.files import write_atomically
+from pcbuilder.prices import database
+from pcbuilder.products import product_images as images
 
 JPEG = b'\xff\xd8\xff'
 
@@ -33,7 +34,7 @@ class AtomicWriteTests(unittest.TestCase):
 
     def test_failure_keeps_the_previous_file_and_removes_the_partial_one(self):
         write_atomically(self.path, 'previous')
-        with patch('atomic_files.os.replace', side_effect=PermissionError('in use')), self.assertRaises(PermissionError):
+        with patch('pcbuilder.common.files.os.replace', side_effect=PermissionError('in use')), self.assertRaises(PermissionError):
             write_atomically(self.path, 'next')
         self.assertEqual('previous', self.path.read_text(encoding='utf-8'))
         self.assertEqual(['snapshot.json'], self.names())
@@ -51,7 +52,7 @@ class AtomicWriteTests(unittest.TestCase):
                 replace(source, target)
 
         lock = threading.Lock()
-        with patch('atomic_files.os.replace', side_effect=replace_together):
+        with patch('pcbuilder.common.files.os.replace', side_effect=replace_together):
             writers = [threading.Thread(target=write_atomically, args=(self.path, text)) for text in ('a' * 9, 'b' * 9)]
             for writer in writers:
                 writer.start()
@@ -118,7 +119,7 @@ class DatabaseConnectionTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / 'pc.db'
-        crawl_data.init_db(self.path)
+        database.create_tables(self.path)
 
     def assert_closed(self, connection):
         with self.assertRaisesRegex(sqlite3.ProgrammingError, 'closed'):

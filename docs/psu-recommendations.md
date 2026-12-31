@@ -1,6 +1,6 @@
 # 파워 추천 기준
 
-2026-10-12 적용, 2026-12-30 케이블·규격·상품 정보 해석 추가. 구현: `power_requirements.py`.
+2026-10-12 적용, 2026-12-30 케이블·규격·상품 정보 해석 추가. 구현: `pcbuilder/hardware/power_requirements.py`.
 자동 추천과 직접 견적(`POST /api/compatibility`)이 같은 규칙을 쓴다.
 
 ## 필수 조건

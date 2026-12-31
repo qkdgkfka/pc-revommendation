@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import { render } from "./jsx-support.js";
 import { builderSpecs } from "../src/domain/specs.js";
 import { createAppStore } from "../src/state/store.js";
-const { default: BuildChecks } =
-  await import("../src/components/BuildChecks.jsx");
 const { Compatibility } = await import("../src/components/Compatibility.jsx");
 
 const cpu = { id: "cpu-1", name: "Ryzen 5 7600", socket: "AM5" };
@@ -81,25 +79,18 @@ test("a failed check is reported and can be repeated", async () => {
   assert.deepEqual(store.getState().partsCheck.data.power, power);
 });
 
-test("the required output comes first and open points stay visible", () => {
-  const html = render(BuildChecks, { compatibility, power });
-  assert.match(html, /1,000W 이상/);
-  const [open, passed] = html.split("<details>");
-  assert.match(open, /그래픽카드 전원 케이블/);
-  assert.match(open, /업데이트 &lt;확인&gt;/);
-  assert.match(passed, /확인된 항목 2개/);
-  assert.match(passed, /CPU 소켓/);
-  assert.equal(render(BuildChecks, {}), "");
-});
-
-test("parts that cannot work together are named even when the sockets match", () => {
-  const check = { data: { compatibility, power } };
-  const html = render(Compatibility, { parts: { cpu, mb }, check });
+test("only parts that cannot work together are named", () => {
+  const show = (check, parts = { cpu, mb }) =>
+    render(Compatibility, { parts, check });
+  const html = show({ compatibility, power });
   assert.match(html, /함께 쓸 수 없는 부품이 있습니다/);
   assert.match(html, /그래픽카드 전원 케이블: 8핀 1개/);
-  assert.equal(render(Compatibility, { parts: { cpu, mb } }), "");
+  assert.doesNotMatch(html, /BIOS|파워 용량|CPU 소켓/);
+  assert.equal(show({ compatibility }), "");
+  assert.equal(show(null), "");
+  assert.equal(show(null, { cpu, mb: { id: "mb-2", name: "보드" } }), "");
   assert.match(
-    render(Compatibility, { parts: { cpu, mb: { ...mb, socket: "LGA1700" } } }),
+    show(null, { cpu, mb: { ...mb, socket: "LGA1700" } }),
     /소켓이 호환되지 않습니다/,
   );
 });

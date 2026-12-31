@@ -10,3 +10,11 @@ export function nonNegativeNumber(value) {
   const number = finiteNumber(value);
   return number !== null && number >= 0 ? number : null;
 }
+
+/** Write a figure such as a frame rate, with one decimal at most. */
+export const oneDecimal = new Intl.NumberFormat("ko-KR", {
+  maximumFractionDigits: 1,
+}).format;
+
+export const capacityText = (gigabytes) =>
+  gigabytes >= 1000 ? `${gigabytes / 1000}TB` : `${gigabytes}GB`;

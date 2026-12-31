@@ -3,15 +3,18 @@ import { useApp } from "./state/context.jsx";
 import { Icon, SegmentedControl } from "./components/Controls.jsx";
 import { startPressEffect } from "./components/motion/motion.js";
 import RecommendationScreen from "./screens/RecommendationScreen.jsx";
+
 const ManualScreen = lazy(() => import("./screens/ManualScreen.jsx"));
 const FpsCalculatorScreen = lazy(
   () => import("./screens/FpsCalculatorScreen.jsx"),
 );
+
 const VIEWS = [
   { value: "ai", label: "AI 자동 추천", id: "viewAiBtn" },
   { value: "custom", label: "직접 사양 선택", id: "viewCustomBtn" },
   { value: "fps", label: "게임별 FPS 예측", id: "viewFpsBtn" },
 ];
+
 export default function App() {
   const { state, store } = useApp(["activeView"]);
   useEffect(() => {

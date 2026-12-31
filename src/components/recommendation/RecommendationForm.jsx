@@ -1,4 +1,5 @@
 import React from "react";
+import { GPU_MAKERS, RESOLUTIONS } from "../../domain/options.js";
 import { useApp } from "../../state/context.jsx";
 import { Icon, SegmentedControl } from "../Controls.jsx";
 import GamePicker from "../GamePicker.jsx";
@@ -9,11 +10,6 @@ const BUDGETS = [
   { value: 3000000, min: 2000000, label: "200~300만원" },
   { value: 4500000, min: 3000000, label: "300만원 이상" },
   { value: "unlimited", min: 0, label: "금액 설정 안함" },
-];
-const RESOLUTIONS = [
-  { value: "1080", label: "FHD", hint: "1080p" },
-  { value: "1440", label: "QHD", hint: "1440p" },
-  { value: "2160", label: "4K", hint: "2160p" },
 ];
 const REFRESH_RATES = [60, 120, 144, 240].map((value) => ({
   value,
@@ -28,16 +24,8 @@ const PURPOSES = [
   { value: "game", label: "게임", id: "panelModeGame" },
   { value: "work", label: "작업", id: "panelModeWork" },
 ];
-const MAKERS = [
-  ["msi", "MSI"],
-  ["gigabyte", "Gigabyte"],
-  ["palit", "Palit"],
-  ["colorful", "Colorful"],
-  ["asus", "ASUS"],
-  ["zotac", "ZOTAC"],
-  ["galax", "GALAX"],
-  ["emtek", "Emtek"],
-].map(([value, label]) => ({ value, label }));
+// The form only offers the best known makers.
+const MAKERS = GPU_MAKERS.slice(0, 8);
 
 function Field({ title, children, optional = false }) {
   return (
@@ -50,6 +38,7 @@ function Field({ title, children, optional = false }) {
     </fieldset>
   );
 }
+
 function Choices({
   id,
   items,
@@ -90,6 +79,7 @@ function Choices({
     </div>
   );
 }
+
 export default function RecommendationForm() {
   const { state, store } = useApp([
     "budgetMax",

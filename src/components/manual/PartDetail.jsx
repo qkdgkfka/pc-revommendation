@@ -1,20 +1,16 @@
 import React, { useEffect, useMemo } from "react";
-import { useApp } from "../../state/context.jsx";
-import {
-  BUILDER_META,
-  effectivePrice,
-  fullProductName,
-  marketName,
-  money,
-  partUrl,
-  priceProvenance,
-} from "../../domain/products.js";
+import { fullProductName } from "../../domain/names.js";
+import { BUILDER_META } from "../../domain/parts.js";
+import { effectivePrice, money, priceProvenance } from "../../domain/prices.js";
 import { koreanDay, priceRecord, priceTrend } from "../../domain/priceTrend.js";
-import { Button, Icon } from "../Controls.jsx";
+import { productSpecs } from "../../domain/productSpecs.js";
+import { marketName, partUrl } from "../../domain/urls.js";
+import { useApp } from "../../state/context.jsx";
+import { Button, Icon, ShopLink } from "../Controls.jsx";
 import Dialog from "../Dialog.jsx";
 import { ProductImage } from "../ProductImage.jsx";
 import PriceTrend from "../price/PriceTrend.jsx";
-import { productSpecs } from "./productSpecs.js";
+import SelectButton from "./SelectButton.jsx";
 
 function History({ part, history, onRetry }) {
   const today = koreanDay(Date.now());
@@ -63,7 +59,6 @@ export default function PartDetail({ part, type, selected, onClose }) {
   useEffect(load, [store, part.id, type]);
   const price = effectivePrice(part);
   const provenance = priceProvenance(part);
-  const shop = partUrl(part);
   return (
     <Dialog title={`${BUILDER_META[type].label} 상세 보기`} onClose={onClose}>
       <div className="part-detail">
@@ -81,22 +76,11 @@ export default function PartDetail({ part, type, selected, onClose }) {
             <strong>{price == null ? "가격 미확인" : money(price)}</strong>
             {provenance.text ? <span>{provenance.text}</span> : null}
           </p>
-          <a href={shop} target="_blank" rel="noopener noreferrer">
-            {marketName(shop)}에서 보기
+          <ShopLink part={part}>
+            {marketName(partUrl(part))}에서 보기
             <Icon name="link" size={15} />
-          </a>
-          <Button
-            className={selected ? "pc-added" : "pc-add"}
-            aria-pressed={selected}
-            onClick={() =>
-              selected
-                ? store.clearProduct(type)
-                : store.selectProduct(type, part.id)
-            }
-          >
-            <Icon name={selected ? "check" : "close"} size={14} />
-            {selected ? "선택됨" : "담기"}
-          </Button>
+          </ShopLink>
+          <SelectButton part={part} type={type} selected={selected} />
         </div>
       </div>
       <h4 className="part-detail-heading">가격 추이</h4>

@@ -1,7 +1,7 @@
 // Browser plugin unavailable: Playwright checks the production rendering API.
 // Retail product lists are fixtures; FPS requests use the running Python server.
 import { expect } from "@playwright/test";
-import { gameCategoryFor } from "../src/state/store.js";
+import { gameCategoryFor } from "../src/state/initialState.js";
 import { launchBrowser, screenshotPath } from "./browser-support.mjs";
 
 const origin = process.env.FRONTEND_URL || "http://127.0.0.1:4000";

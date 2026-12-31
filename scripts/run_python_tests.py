@@ -1,9 +1,9 @@
-"""Run regression tests with disposable copies of mutable application data."""
+"""Run the Python tests with disposable copies of the data that they change."""
+from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -11,10 +11,10 @@ sys.path.insert(0, str(ROOT / 'tests'))
 
 
 def main():
-    import game_database
-    import market_catalog
-    import product_images
     from pcbuilder import runtime
+    from pcbuilder.performance import game_database
+    from pcbuilder.products import product_images
+    from pcbuilder.shops import market_catalog
 
     with tempfile.TemporaryDirectory(prefix='pc-tests-') as temporary:
         data = Path(temporary)

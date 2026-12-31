@@ -7,7 +7,7 @@
 | `data/frame_rate_training.json.gz` | 리뷰 사이트의 실측 수치: 기본 FPS 45,717건, 업스케일링 전후 1,366쌍, 프레임 생성 420건, 프레임 생성 전후 1% Low 186쌍 |
 | `scripts/train_frame_rate_model.py` | 기본 FPS·1% Low 학습 → `data/frame_rate_model.json` |
 | `scripts/train_rendering_model.py` | DLSS·FSR·프레임 생성 학습 → `data/rendering_model.json` |
-| `pcbuilder/frame_rate_model.py`, `rendering_model.py` | 서버의 조회·계산. 표준 라이브러리만 사용 |
+| `pcbuilder/performance/`의 `frame_rate_model.py`, `rendering_model.py` | 서버의 조회·계산. 표준 라이브러리만 사용 |
 
 학습에만 `numpy`, `scipy`, `torch`가 필요하다. 각각 1분 안에 끝난다. `--evaluate`를 붙이면 파일을 쓰지 않고 오차만 출력한다.
 학습 자료를 바꾸면 두 스크립트를 모두 실행한다. 모델에 학습 자료의 SHA-256이 들어 있고 테스트가 이를 확인한다.
@@ -63,7 +63,7 @@ FF14, 원신, 젠레스 존 제로, 몬스터 헌터: 월드처럼 다른 리뷰
 
 - 엔드필드와 이환의 낮은 옵션 일부는 같은 리뷰가 잰 옵션 간 비율을 다른 카드의 실측에 곱한 값이다.
 - 실버 팰리스에는 원본 해상도 옵션이 없다. 기본 FPS가 이미 업스케일링된 값이므로 DLSS·FSR 행은 기본 FPS와 같고("게임 기본값"),
-  FG·MFG는 그 값에서 계산한다(`graphics_estimates.py`의 `ALWAYS_UPSCALED`).
+  FG·MFG는 그 값에서 계산한다(`pcbuilder/performance/graphics_estimates.py`의 `ALWAYS_UPSCALED`).
 - 업체 목록에 없지만 리뷰가 사용한 기능은 `REVIEWED_FEATURES`에 적는다.
 
 게임별 출처는 학습 파일의 `game_sources`에 있다. 화면에는 표시하지 않는다.
@@ -147,7 +147,7 @@ FF14, 원신, 젠레스 존 제로, 몬스터 헌터: 월드처럼 다른 리뷰
 
 ## 게임 자체의 프레임 제한
 
-게임이 막아 둔 값보다 높은 FPS는 표시하지도, 추천 목표로 삼지도 않는다(`pcbuilder/games.py`의 `_FRAME_CAPS`).
+게임이 막아 둔 값보다 높은 FPS는 표시하지도, 추천 목표로 삼지도 않는다(`pcbuilder/performance/games.py`의 `_FRAME_CAPS`).
 설정 메뉴에서 풀 수 있는 제한은 넣지 않는다.
 
 | 게임 | 상한 | 근거 |

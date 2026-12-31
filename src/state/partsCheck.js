@@ -1,4 +1,5 @@
 import { errorMessage, runRequest } from "./requests.js";
+
 const CHECKED_TYPES = ["cpu", "mb", "ram", "gpu", "psu"];
 // The server knows most listings itself; these fields describe the others.
 const SENT_FIELDS = [

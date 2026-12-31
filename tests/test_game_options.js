@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { GAME_CATEGORIES, GAME_OPTIONS } from '../src/domain/options.js';
-import { gameCategoryFor } from '../src/state/store.js';
+import { gameCategoryFor } from '../src/state/initialState.js';
 
 // Windows installs Python as python; python3 there is only a Microsoft Store placeholder.
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 test('offline and live game choices stay identical with at least 200 games and searchable metadata', () => {
   const live = JSON.parse(execFileSync(PYTHON, ['-X', 'utf8', '-c',
-    'import json; from server_catalogs import GAME_OPTIONS; print(json.dumps(GAME_OPTIONS))'],
+    'import json; from pcbuilder.catalogs.game_catalog import GAME_OPTIONS; print(json.dumps(GAME_OPTIONS))'],
     { cwd: new URL('..', import.meta.url), encoding: 'utf8' }));
   assert.ok(GAME_OPTIONS.length >= 200);
   const choices = rows => rows.map(({ id, label, group, category, genre, aliases, english_title, steam_app_id, image_url }) =>

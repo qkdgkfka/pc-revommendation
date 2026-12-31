@@ -9,8 +9,8 @@
 - M.2 NVMe를 우선하고 M.2 SATA와 2.5인치 SATA를 구분합니다. 예산이나 후보 부족으로 SATA가 필요한 경우는 남겨둡니다.
 
 ## 구조
-`recommendation_policy.py`에 CPU 자격, 세대 선호, GPU 제품군, SSD 인터페이스 선호, 최종 목적 점수를 분리했습니다.
-`server_fixed.py`는 이를 수집 후보·탐색 후보·최종 구성 점수에 적용합니다.
+`pcbuilder/recommendation/policy.py`에 CPU 자격, 세대 선호, GPU 제품군, SSD 인터페이스 선호, 최종 목적 점수를 분리했습니다.
+같은 폴더의 `inventory.py`, `ranking.py`, `candidates.py`가 이를 수집 후보·탐색 후보·최종 구성 점수에 적용합니다.
 
 1. 실제 가격·사진 확인 및 호환성 검사 유지.
 2. 인텔 세대 제한, GPU 칩셋/제조사 선호 필터.

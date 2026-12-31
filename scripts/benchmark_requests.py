@@ -86,8 +86,9 @@ def main():
     args = parser.parse_args()
     sys.path[:0] = [str(args.project.resolve()), str(Path(__file__).resolve().parents[1] / 'tests')]
     from backend_patch import patch_backend, patch_saved_products
-    import game_database
-    from pcbuilder import database, runtime
+    from pcbuilder.performance import game_database
+    from pcbuilder.prices import database
+    from pcbuilder import runtime
     import services as server
 
     with tempfile.TemporaryDirectory(prefix='pc-request-bench-') as directory:

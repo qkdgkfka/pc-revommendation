@@ -7,9 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcbuilder import fps, frame_rate_model
-from pcbuilder.frame_rate_model import predict
-from server_catalogs import CATALOGS, GAME_OPTIONS
+from pcbuilder.catalogs.game_catalog import GAME_OPTIONS
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.performance import fps, frame_rate_model
+from pcbuilder.performance.frame_rate_model import predict
 
 RAM = {'gb': 32, 'type': 'DDR5', 'speed': 6000}
 
@@ -113,7 +114,7 @@ class FrameRateModelTests(unittest.TestCase):
 
     def test_model_belongs_to_the_stored_training_data(self):
         import hashlib
-        import rendering_model
+        from pcbuilder.performance import rendering_model
         checksum = hashlib.sha256((frame_rate_model.MODEL_PATH.parent / 'frame_rate_training.json.gz').read_bytes()).hexdigest()
         for path in (frame_rate_model.MODEL_PATH, rendering_model.MODEL_PATH):
             self.assertEqual(checksum, json.loads(path.read_text(encoding='utf-8'))['training_sha256'])

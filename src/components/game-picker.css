@@ -1,0 +1,98 @@
+/* The menus of the browser and the list of games look alike. */
+.gsel,
+.custom-game-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 34px 10px 12px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' stroke='%236b7a99' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  color: var(--pc-ink);
+  font-size: var(--pc-text-md);
+  font-weight: 500;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: border-color var(--pc-transition);
+}
+.gsel:focus,
+.custom-game-select:focus {
+  border-color: var(--pc-blue);
+}
+.game-select-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.game-picker {
+  position: relative;
+  min-width: 0;
+}
+.game-picker-trigger,
+.game-picker-options button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-sm);
+  background: #fff;
+  color: var(--pc-ink);
+  font-size: var(--pc-text-md);
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.game-picker-trigger::after {
+  content: "";
+  flex: 0 0 14px;
+  height: 14px;
+  margin-left: auto;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 9 7 7 7-7' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.game-picker img {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.game-picker-options {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 80;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--pc-blue-line);
+  border-radius: var(--pc-radius-sm);
+  background: #fff;
+  box-shadow: var(--pc-shadow-popover);
+}
+.game-picker-options[hidden] {
+  display: none;
+}
+.game-picker-options button {
+  border: 0;
+  border-radius: 6px;
+}
+.game-picker-options button:hover,
+.game-picker-options button[aria-selected="true"] {
+  background: var(--pc-blue-soft);
+  color: var(--pc-blue);
+}
+.game-picker button:focus-visible {
+  outline: 2px solid var(--pc-blue);
+  outline-offset: -2px;
+}

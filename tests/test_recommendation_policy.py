@@ -1,6 +1,15 @@
-from backend_patch import patch_backend
 import unittest
-from recommendation_policy import cpu_allowed, cpu_preference, gpu_product_band, storage_preference
+
+from backend_patch import patch_backend
+from pcbuilder.recommendation.policy import (
+    cpu_allowed,
+    cpu_preference,
+    cpu_vendor,
+    gaming_objective,
+    gpu_product_band,
+    storage_preference,
+)
+import services as s
 
 class PolicyTests(unittest.TestCase):
     def test_intel_generation_gate_and_unknown_models(self):
@@ -30,45 +39,38 @@ class PolicyTests(unittest.TestCase):
         self.assertLess(storage_preference({"name":"M.2 SATA SSD"}),storage_preference({"name":"M.2 NVMe SSD"}))
 
     def test_actual_target_is_shared_and_game_cap_respected(self):
-        import services as s
         self.assertEqual(144.0,s.target_fps_for_game(144,"cyberpunk2077"))
         self.assertEqual(60.0,s.target_fps_for_game(144,"genshin_impact"))
 
     def test_explicit_budget_ceiling_is_not_overridden_by_old_budget(self):
-        from services import RecommendationRequest
-        r=RecommendationRequest.from_payload({"budget":3000000,"budget_max":1500000})
+        r=s.RecommendationRequest.from_payload({"budget":3000000,"budget_max":1500000})
         self.assertEqual(r.budget_max,1500000)
 
     def test_all_tiers_filter_old_intel_without_mutating_catalog(self):
-        import services as s
         original=list(s.CPU_CATALOG)
         for tier in ("low","mid","high"):
-            cpus=s.tier_component_pools(tier,"1440",144,"ANY")[0]
+            cpus=s.tier_component_pools(s.RecommendationRequest.from_payload({"resolution":"1440"}),tier)["cpu"]
             self.assertTrue(all(cpu_allowed(p) for p in cpus))
             self.assertTrue(any("ultra" in p["name"].lower() for p in cpus))
         self.assertEqual(original,s.CPU_CATALOG)
 
     def test_retail_cpu_vendor_is_not_inferred_from_model_number_alone(self):
-        import services as s
         self.assertIsNone(s.performance_reference_for_danawa_product("cpu","Intel 7600"))
         ref = s.performance_reference_for_danawa_product("cpu", "[AMD] 라이젠7 라파엘 7800X3D (8코어/16스레드/4.2GHz/쿨러미포함)")
         self.assertIsNotNone(ref)
         self.assertEqual("cpu_r7_7800x3d", ref["id"])
-        from recommendation_policy import cpu_vendor
         self.assertEqual("intel", cpu_vendor({"name": "[INTEL] 코어 i5-14400 (10코어)"}))
         self.assertEqual("intel", cpu_vendor({"name": "코어 Ultra 7 프로세서 265K"}))
         self.assertEqual("amd", cpu_vendor({"name": "[AMD] 라이젠7 그래니트 9800X3D (8코어/16스레드)"}))
 
     def test_target_satisfaction_beats_brand_preference(self):
-        from recommendation_policy import objective_score
-        parts={"cpu":{"name":"AMD Ryzen 7 7800X3D"},"gpu":{"name":"RTX 5070 VENTUS"},"storage":{"name":"M.2 NVMe"}}
-        intel={**parts,"cpu":{"name":"Intel i5-13400F"}}
-        self.assertGreater(objective_score(.8,1.0,intel,"game"),objective_score(.8,59/60,parts,"game"))
-        self.assertGreater(objective_score(.8,1.0,parts,"game"),objective_score(.8,1.0,intel,"game"))
+        def rate(cpu,fps_ratio):
+            return gaming_objective(parts={"cpu":{"name":cpu},"gpu":{"name":"RTX 5070 VENTUS"}},cpu_price=300000,gpu_price=900000,
+                                    ram_gb=32,gpu_perf=60,gpu_target=60,cpu_loss=0,fps_ratio=fps_ratio,low1_ratio=fps_ratio)
+        amd,intel="AMD Ryzen 7 7800X3D","Intel i5-13400F"
+        self.assertGreater(rate(intel,1.0),rate(amd,59/60))
+        self.assertGreater(rate(amd,1.0),rate(intel,1.0))
 
     def test_impossible_budget_skips_expensive_fps_search(self):
-        import random
-        from unittest.mock import patch
-        import services as s
-        with patch_backend(s,"cached_part_price",return_value=100000), patch_backend(s,"estimate_fps_bundle",side_effect=AssertionError("must not evaluate")):
-            self.assertEqual(s.build_tier_candidates({"budget":300000},"low",random.Random(1)),[])
+        with patch_backend(s,"part_price",return_value=100000), patch_backend(s,"estimate_fps_bundle",side_effect=AssertionError("must not evaluate")):
+            self.assertEqual(s.build_tier_candidates({"budget":300000},"low"),[])

@@ -8,11 +8,10 @@ from email.message import Message
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-import downloads
-import product_images
-import product_pages
-from downloads import AllowedRedirects, Download, download
-from pcbuilder import retail
+from pcbuilder.common import downloads
+from pcbuilder.common.downloads import AllowedRedirects, Download, download
+from pcbuilder.products import product_images, product_pages
+from pcbuilder.shops import retail
 
 
 class HostileServer:

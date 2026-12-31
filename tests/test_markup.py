@@ -2,12 +2,13 @@
 import time
 import unittest
 
-from backend_patch import patch_saved_products
-from markup import MAX_DEPTH, opening_tag, read_all, read_element
-from pcbuilder import retail
-from pcbuilder.runtime import MARKET_BROWSE_CACHE
-from retailer_pages import MAX_ENTRIES, read_compuzone_page, read_danawa_page
 from unittest.mock import patch
+
+from backend_patch import patch_saved_products
+from pcbuilder.common.markup import MAX_DEPTH, opening_tag, read_all, read_element
+from pcbuilder.runtime import MARKET_BROWSE_CACHE
+from pcbuilder.shops import retail
+from pcbuilder.shops.retailer_pages import MAX_ENTRIES, read_compuzone_page, read_danawa_page
 
 SEARCH_URL = 'https://search.danawa.com/?query=x'
 
@@ -91,7 +92,7 @@ class RetailerPageLimitTests(unittest.TestCase):
         nested = compuzone_row(1, extra='<b>' * (MAX_DEPTH + 1))
         with patch.object(retail, '_market_fetch_html', return_value=nested), \
                 patch_saved_products(), \
-                self.assertLogs('pcbuilder.retail', 'WARNING'):
+                self.assertLogs('pcbuilder.shops.retail', 'WARNING'):
             page = retail.market_source_page('ram', '', 1, 20, 'compuzone', persist=False)
         self.assertEqual(('unavailable', []), (page['status'], page['items']))
 

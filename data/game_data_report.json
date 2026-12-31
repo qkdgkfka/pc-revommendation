@@ -37,11 +37,6 @@
       "pending": 25
     },
     {
-      "url": "https://www.thefpsreview.com/2025/11/17/overclocking-nvidia-geforce-rtx-5070/3/",
-      "active": 2,
-      "graphics": 2
-    },
-    {
       "url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
       "matched": 31
     }
@@ -53,7 +48,7 @@
     "spider_man2": 15,
     "ratchet_clank": 15,
     "space_marine2": 15,
-    "expedition33": 1,
+    "expedition33": 0,
     "valorant": 0,
     "csgo2": 15,
     "csgo": 0,
@@ -87,6 +82,6 @@
     "dragons_dogma2": 6,
     "dying_light2": 4,
     "resident_evil4": 23,
-    "alan_wake2": 2
+    "alan_wake2": 1
   }
 }

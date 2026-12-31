@@ -1,10 +1,18 @@
 """What decides whether parts fit together must be read from a listing correctly or not at all."""
 import unittest
 
-from hardware_facts import chipset_in, intel_turbo_watt, launched, processor_family, processor_in, processor_socket
-from pcbuilder.quote_rules import retail_quote_valid
-from product_metadata import gpu_vendor, infer_mb_metadata, infer_psu_watt
-from product_specs import normalize_specs, stated_facts, with_stated_facts
+from pcbuilder.catalogs.hardware_facts import (
+    chipset_in,
+    intel_turbo_watt,
+    launched,
+    processor_family,
+    processor_in,
+    processor_socket,
+)
+from pcbuilder.products.graphics_names import gpu_vendor
+from pcbuilder.products.product_metadata import infer_mb_metadata, infer_psu_watt
+from pcbuilder.products.product_specs import normalize_specs, stated_facts, with_stated_facts
+from pcbuilder.shops.quote_rules import retail_quote_valid
 
 
 def specs(kind, name, spec_text=''):

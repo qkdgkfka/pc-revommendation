@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import product_images as images
+from pcbuilder.products import product_images as images
 
 
 class ImagePerformanceTests(unittest.TestCase):

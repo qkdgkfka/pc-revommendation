@@ -21,8 +21,8 @@ import json
 import math
 import operator
 
-from train_frame_rate_model import (CARDS, EXPONENT, GAMES, RESOLUTIONS, ROOT, TRAINING_PATH, Effects, fold_of, generation,
-                                    load_training)
+from train_frame_rate_model import (CARDS, EXPONENT, GAMES, RESOLUTIONS, ROOT, TRAINING_PATH, Effects, chip_of, fold_of,
+                                    generation, load_training)
 import numpy as np
 import torch
 from torch import nn
@@ -67,7 +67,7 @@ def load_observations():
         described = []
         for row in found:
             row = {'quality': None, 'rt': False, **row}
-            build = {'game': row['game'], 'gpu': row['gpu'], 'cpu': row['cpu'], 'resolution': row['res'], 'preset': row['preset']}
+            build = {'game': row['game'], 'gpu': row['gpu'], 'cpu': chip_of(row['cpu']), 'resolution': row['res'], 'preset': row['preset']}
             row['memory'] = memory.get(row['gpu'], 8)
             # Ray tracing costs the processor time as well.
             row['processor_limit'] = float(native.limits([build])[1][0]) - .1 * row['rt']

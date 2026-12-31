@@ -4,11 +4,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pcbuilder import database, fps, frame_rate_model, games, recommendation
-import rendering_model
-from server_catalogs import GAME_OPTIONS, GAME_FPS_PROFILES
-from game_catalog_extended import EXTENDED_GAMES, EXTENDED_FPS_PROFILES
 from scripts.sync_game_options import frontend_game_options
+
+from pcbuilder.catalogs.game_catalog import GAME_FPS_PROFILES, GAME_OPTIONS
+from pcbuilder.catalogs.game_catalog_extended import EXTENDED_FPS_PROFILES, EXTENDED_GAMES
+from pcbuilder.performance import fps, frame_rate_model, games, rendering_model
+from pcbuilder.prices import database
+from pcbuilder.recommendation.request import RecommendationRequest
 
 
 ADDED_IDS = {
@@ -92,7 +94,7 @@ class ExpandedGameCatalogTests(unittest.TestCase):
                           ('NTE', 'neverness_to_everness'), ('실버팰리스', 'silver_palace'), ('Shadow of the Tomb Raider', 'shadow_of_tomb_raider')]:
             with self.subTest(name=name):
                 self.assertEqual(key, games.normalized_game_key(name))
-                self.assertEqual(key, recommendation.RecommendationRequest.from_payload({'game': name}).game)
+                self.assertEqual(key, RecommendationRequest.from_payload({'game': name}).game)
 
     def test_new_games_have_finite_option_fps_at_each_resolution(self):
         with patch.object(database, 'db_lookup_price', return_value=None):
