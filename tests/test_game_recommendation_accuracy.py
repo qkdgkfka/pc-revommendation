@@ -1,20 +1,24 @@
 """Game performance must drive selection before generic catalog targets."""
-import unittest
 import math
-import random
+import unittest
 from unittest.mock import patch
-from pcbuilder import recommendation as rec
-from pcbuilder import database, fps_model, games
-from server_catalogs import CATALOGS, GAME_OPTIONS
 
-from recommendation_policy import gaming_objective
+from pcbuilder.catalogs.game_catalog import GAME_OPTIONS
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.performance import fps_model, games
+from pcbuilder.prices import database
+from pcbuilder.recommendation.candidates import build_tier_candidates
+from pcbuilder.recommendation.policy import gaming_objective, target_fit, target_price_fit
+from pcbuilder.recommendation.ranking import tier_component_pools
+from pcbuilder.recommendation.request import RecommendationRequest
+from pcbuilder.recommendation.tiers import select_ordered_tier_plans, tier_upgrade_quality
 
 
 class GameRecommendationAccuracyTests(unittest.TestCase):
     def score(self, gpu_perf=100, fps_ratio=1, low1_ratio=1, **overrides):
         arguments = dict(gpu_perf=gpu_perf, gpu_target=100, fps_ratio=fps_ratio,
-                         low1_ratio=low1_ratio, budget_fit=1, unlimited=False,
-                         ram_gb=32, cpu_loss=0, parts={'cpu': {}, 'gpu': {}, 'storage': {}})
+                         low1_ratio=low1_ratio, cpu_price=0, gpu_price=0,
+                         ram_gb=32, cpu_loss=0, parts={'cpu': {}, 'gpu': {}})
         arguments.update(overrides)
         return gaming_objective(**arguments)
 
@@ -32,29 +36,33 @@ class GameRecommendationAccuracyTests(unittest.TestCase):
 
     def test_capped_games_retain_hardware_tier_and_budget_preferences(self):
         self.assertGreater(self.score(), self.score(gpu_perf=60))
-        self.assertGreater(self.score(), self.score(budget_fit=.7))
+        self.assertGreater(target_price_fit(1500000, 1500000, 2000000, 'mid'), target_price_fit(1600000, 1500000, 2000000, 'mid'))
 
-    def test_shortlist_retains_game_specialists_and_affordable_value(self):
-        parts = [dict(id=name, name=name, price=price) for name, price in
-                 [('generic', 400000), ('specialist', 600000), ('value', 200000), ('unaffordable', 2000000)]]
-        rates = dict(generic=70, specialist=120, value=65, unaffordable=300)
-        calls = []
-        def evaluate(part):
-            calls.append(part['id'])
-            return {'high_setting_avg_fps': rates[part['id']],
-                    'high_setting_low1_fps': rates[part['id']] * .8}
-        prices = {('gpu', part['id']): part['price'] for part in parts}
-        result = rec.retain_game_candidates(parts[:1], parts, 'gpu', evaluate,
-                                            144, 100, prices, 700000)
-        self.assertEqual({'generic', 'specialist', 'value'}, {p['id'] for p in result})
-        self.assertNotIn('unaffordable', calls)
+    def test_margin_counts_until_it_covers_the_likely_error(self):
+        self.assertGreater(target_fit(1.2, .1), target_fit(1.0, .1) + .1)
+        self.assertAlmostEqual(target_fit(1.6, .1), target_fit(3, .1), places=3)
+        self.assertGreater(target_fit(1.0, 0), target_fit(1.0, .3))
 
-    def test_shortlist_does_not_repeat_scoring_if_all_models_are_retained(self):
-        parts = [dict(id='gpu', name='gpu', price=200000)]
-        def unexpected(_):
-            self.fail('No need to evaluate a complete shortlist')
-        self.assertEqual(parts, rec.retain_game_candidates(
-            parts, parts, 'gpu', unexpected, 144, 100, {('gpu', 'gpu'): 200000}, 300000))
+    def test_reaching_the_target_is_worth_a_few_percent_over_the_budget(self):
+        def rate(ratio, total):
+            return (self.score(fps_ratio=ratio, low1_ratio=ratio, uncertainty=.1, low1_uncertainty=.1)
+                    + target_price_fit(total, 3000000, 3000000, 'high'))
+        self.assertGreater(rate(1.05, 3150000), rate(.92, 2990000))
+        self.assertGreater(rate(1.3, 2990000), rate(1.5, 3500000), 'What the target does not need is not worth it')
+
+    def test_price_beyond_the_budget_costs_more_with_every_percent(self):
+        cost = [target_price_fit(2000000 * share, 2000000, 2000000, 'high') for share in (1, 1.05, 1.1, 1.15)]
+        steps = [before - after for before, after in zip(cost, cost[1:])]
+        self.assertEqual(sorted(steps), steps)
+        self.assertGreater(steps[0], 0)
+
+    def test_higher_tiers_never_start_with_a_smaller_drive(self):
+        storage = [{'id': str(size), 'capacity': size} for size in (256, 512, 1000, 2000)]
+        request = RecommendationRequest.from_payload({'resolution': '1440', 'refresh': 144})
+        pools = {tier: tier_component_pools(request, tier, {'storage': storage})['storage'] for tier in ('low', 'mid', 'high')}
+        self.assertEqual([512, 1000, 1000], [min(p['capacity'] for p in pools[tier]) for tier in ('low', 'mid', 'high')])
+        only_small = tier_component_pools(request, 'high', {'storage': storage[:1]})['storage']
+        self.assertEqual(storage[:1], only_small, 'A small drive is better than no build')
 
 
 class AllGameRecommendationTests(unittest.TestCase):
@@ -86,14 +94,13 @@ class AllGameRecommendationTests(unittest.TestCase):
                     query = dict(game=game['id'], resolution=resolution, refresh=144,
                                  budget_mode='unlimited')
                     shared = {}
-                    candidates = {tier: rec.build_tier_candidates(
-                        query, tier, random.Random(0), inventory=inventory, shared_fps=shared)
+                    candidates = {tier: build_tier_candidates(query, tier, inventory=inventory, shared_fps=shared)
                         for tier in ('low', 'mid', 'high')}
-                    selected = rec.select_ordered_tier_plans(candidates)
+                    selected = select_ordered_tier_plans(candidates)
                     plans = [plan for plan in selected.values() if plan]
                     self.assertTrue(plans)
                     for previous, current in zip(plans, plans[1:]):
-                        self.assertGreater(rec.tier_upgrade_quality(previous, current), 0)
+                        self.assertGreater(tier_upgrade_quality(previous, current), 0)
                     for plan in plans:
                         self.check_plan(plan, games.game_frame_cap(game['id']))
 

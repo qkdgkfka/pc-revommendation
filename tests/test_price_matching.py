@@ -1,7 +1,7 @@
 """Name matching keeps exact priority, first ties and rejected-quote fallback."""
 import unittest
 
-from pcbuilder.database import _best_match_key
+from pcbuilder.prices.database import _best_match_key
 
 
 class PriceMatchingTests(unittest.TestCase):

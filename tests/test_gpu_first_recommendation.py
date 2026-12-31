@@ -1,22 +1,26 @@
 """GPU-first gaming budgets and the user's preferred memory manufacturers."""
 import copy
-import random
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
 from backend_patch import patch_saved_products
-from pcbuilder import database, fps_model, recommendation as rec
-from recommendation_policy import gaming_objective
-from server_catalogs import CATALOGS
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.performance import fps_model
+from pcbuilder.prices import database
+from pcbuilder.recommendation import inventory
+from pcbuilder.recommendation.candidates import build_tier_candidates
+from pcbuilder.recommendation.policy import gaming_objective
+from pcbuilder.recommendation.ranking import score_cpu
+from pcbuilder.recommendation.request import RecommendationRequest
+from pcbuilder.shops import product_browser
 
 
 class GpuFirstPolicyTests(unittest.TestCase):
     def score(self, cpu_price, gpu_price, gpu_perf=70, coverage=1, cpu_loss=0):
         return gaming_objective(
-            gpu_perf=gpu_perf, gpu_target=55, fps_ratio=coverage, low1_ratio=coverage,
-            budget_fit=1, unlimited=False, ram_gb=32, cpu_loss=cpu_loss,
-            parts={'cpu': {'price': cpu_price}, 'gpu': {'price': gpu_price}, 'storage': {}})
+            gpu_perf=gpu_perf, gpu_target=55, fps_ratio=coverage, low1_ratio=coverage, ram_gb=32,
+            cpu_loss=cpu_loss, cpu_price=cpu_price, gpu_price=gpu_price, parts={'cpu': {}, 'gpu': {}})
 
     def test_same_budget_prefers_gpu_over_excess_cpu_when_both_meet_fps_target(self):
         gpu_first = self.score(250000, 850000, gpu_perf=80, cpu_loss=.15)
@@ -37,12 +41,11 @@ class GpuFirstPolicyTests(unittest.TestCase):
     def test_cpu_preselection_does_not_target_flagship_for_high_tier(self):
         modest = next(p for p in CATALOGS['cpu'] if p['id'] == 'cpu_r5_7600')
         flagship = next(p for p in CATALOGS['cpu'] if p['id'] == 'cpu_r7_9800x3d')
-        with patch.object(database, 'db_lookup_price', return_value=None):
-            for budget in (0, 3000000):
-                with self.subTest(budget=budget):
-                    scores = [rec.score_cpu(p, budget, '1440', 144, 'high', 'cyberpunk2077', random.Random(0))
-                              for p in (modest, flagship)]
-                    self.assertGreater(scores[0], scores[1])
+        for budget in ({'budget_mode': 'unlimited'}, {'budget': 3000000}):
+            with self.subTest(budget=budget):
+                request = RecommendationRequest.from_payload({**budget, 'resolution': '1440', 'refresh': 144})
+                scores = [score_cpu(p, p['price'], request, 'high') for p in (modest, flagship)]
+                self.assertGreater(scores[0], scores[1])
 
 
 class PreferredMemoryTests(unittest.TestCase):
@@ -61,8 +64,7 @@ class PreferredMemoryTests(unittest.TestCase):
         base = self.inventory['ram'][0]
         self.inventory['ram'] = [dict(base, id='cheap', name='Other DDR5 32GB', brand='Other', price=120000),
                                  {**base, 'id': 'preferred', 'name': preferred, 'brand': '', 'price': 150000, **extra}]
-        return rec.build_tier_candidates({'budget_max': 3000000}, 'mid', random.Random(0),
-                                         inventory=self.inventory)[0]
+        return build_tier_candidates({'budget_max': 3000000}, 'mid', inventory=self.inventory)[0]
 
     def test_samsung_and_klevv_win_over_cheaper_equivalent_ram(self):
         for name in ('Samsung DDR5 32GB', '삼성전자 DDR5 32GB',
@@ -84,7 +86,7 @@ class PreferredMemoryTests(unittest.TestCase):
         base = self.inventory['ram'][0]
         self.inventory['ram'] = [dict(base, id='capacity', name='Other DDR5 32GB', price=120000),
                                  dict(base, id='small', name='Samsung DDR5 8GB', gb=8, price=10000)]
-        plans = rec.build_tier_candidates({'budget_max': 3000000}, 'high', random.Random(0), inventory=self.inventory)
+        plans = build_tier_candidates({'budget_max': 3000000}, 'high', inventory=self.inventory)
         self.assertEqual('capacity', plans[0]['parts']['ram']['id'])
 
     def test_cheap_duplicate_skus_cannot_evict_preferred_ram_before_selection(self):
@@ -97,11 +99,11 @@ class PreferredMemoryTests(unittest.TestCase):
                              url=f'https://prod.danawa.com/info/?pcode={10000 + index}',
                              image_url=f'https://img.danuri.io/ram-{index}.jpg',
                              price_source='danawa_live', price_status='verified', price_checked_at=observed))
-        with patch.object(rec.product_browser, 'market_products_response',
+        with patch.object(product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': rows if kind == 'ram' else []}), \
              patch_saved_products(), \
-             patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
-            found = rec.verified_recommendation_inventory()['ram']
+             patch.object(inventory, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
+            found = inventory.verified_recommendation_inventory()['ram']
         self.assertTrue({'ram-4', 'ram-5'}.issubset({row['id'] for row in found}))
 
     def test_unverified_preferred_ram_never_enters_recommendation_inventory(self):
@@ -109,11 +111,11 @@ class PreferredMemoryTests(unittest.TestCase):
                    product_name='Samsung DDR5 32GB', price=150000, price_source='catalog',
                    price_status='estimated', url='https://prod.danawa.com/info/?pcode=12345',
                    image_url='https://img.danuri.io/ram.jpg')
-        with patch.object(rec.product_browser, 'market_products_response',
+        with patch.object(product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': [row] if kind == 'ram' else []}), \
              patch_saved_products(), \
-             patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
-            self.assertEqual([], rec.verified_recommendation_inventory()['ram'])
+             patch.object(inventory, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
+            self.assertEqual([], inventory.verified_recommendation_inventory()['ram'])
 
 
 if __name__ == '__main__':

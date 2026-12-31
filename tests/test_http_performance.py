@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from pcbuilder import http, runtime, transport
+from pcbuilder import runtime
+from pcbuilder.web import http, transport
 
 
 def link_directory(link, target):

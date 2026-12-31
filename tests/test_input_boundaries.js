@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { money, partUrl } from "../src/domain/products.js";
-import { numeric, ramGbValue } from "../src/domain/performance.js";
+import { finiteNumber } from "../src/domain/numbers.js";
+import { ramGbValue } from "../src/domain/performance.js";
+import { money } from "../src/domain/prices.js";
+import { partUrl } from "../src/domain/urls.js";
 import { createAppStore } from "../src/state/store.js";
 
 test("purchase links reject unsafe schemes and choose the next usable URL", () => {
@@ -38,10 +40,10 @@ test("missing and nonnumeric values are not coerced to zero", () => {
     Infinity,
     "Infinity",
   ]) {
-    assert.equal(numeric(value), null);
+    assert.equal(finiteNumber(value), null);
   }
-  assert.equal(numeric("0"), 0);
-  assert.equal(numeric("32"), 32);
+  assert.equal(finiteNumber("0"), 0);
+  assert.equal(finiteNumber("32"), 32);
   assert.equal(ramGbValue({ gb: null, name: "DDR5 32GB" }), 32);
   assert.equal(ramGbValue({ gb: null }), 16);
 });

@@ -1,286 +1,154 @@
 #!/usr/bin/env python3
+"""Summarise the feedback on recommendations and the price database as JSON files.
+
+This trains no neural network, and the server does not read the results. Files written to `artifacts/`:
+
+    hybrid_config.json       weights of the kinds of parts according to the feedback, and both summaries
+    catalog_snapshot.json    an empty catalog
+    benchmark_summary.json   the benchmarks of the database, averaged per game, resolution and kind of part
+"""
 from __future__ import annotations
 
-"""
-train_model.py
-
-This script does not train a neural network.
-It builds a calibration artifact from:
-- recommendation feedback (JSONL)
-- the local SQLite database, when available
-
-Outputs:
-- artifacts/hybrid_config.json
-- artifacts/catalog_snapshot.json
-- artifacts/benchmark_summary.json
-"""
-
 import argparse
-import json
-import math
-import sqlite3
 from collections import defaultdict
+from contextlib import closing
+import json
 from pathlib import Path
+import sqlite3
 from statistics import mean
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List
 
-APP_DIR = Path(__file__).resolve().parent
-DATA_DIR = APP_DIR / "data"
-ARTIFACT_DIR = APP_DIR / "artifacts"
-DB_PATH = DATA_DIR / "pc.db"
-FEEDBACK_PATH = APP_DIR / "recommendation_feedback.jsonl"
+from pcbuilder.common.display import resolution_key
+from pcbuilder.common.numbers import safe_float
+from pcbuilder.paths import DATA_DIR, ROOT
+from pcbuilder.products.product_parsing import normalize_text
 
-DEFAULT_PROFILE_MULTIPLIERS = {
-    "gpu": 1.00,
-    "cpu": 1.00,
-    "ram": 1.00,
-    "mb": 1.00,
-    "psu": 1.00,
-    "storage": 1.00,
-}
+Row = Dict[str, Any]
 
-DEFAULT_CATALOGS = {
-    "cpu_catalog": [],
-    "gpu_catalog": [],
-    "ram_catalog": [],
-    "mb_catalog": [],
-    "psu_catalog": [],
-    "storage_catalog": [],
-}
+PARTS = ('gpu', 'cpu', 'ram', 'mb', 'psu', 'storage')
+# How much one accepted recommendation raises the weight of each kind of part.
+RESOLUTION_WEIGHTS = {'2160': {'gpu': 0.14}, '1440': {'gpu': 0.08}, '1080': {'cpu': 0.03}}
+FAST_DISPLAY_WEIGHTS = {'cpu': 0.05, 'gpu': 0.04}  # From 144 Hz.
+GENRE_WEIGHTS = (
+    ({'fps', 'competitive', 'valorant', 'cs', 'cs2'}, {'cpu': 0.06, 'gpu': 0.03}),
+    ({'rpg', 'aaa', 'action'}, {'gpu': 0.05}),
+    ({'mmo', 'mmorpg'}, {'cpu': 0.04, 'ram': 0.03}),
+    ({'sim', 'simulation'}, {'cpu': 0.06, 'ram': 0.04, 'storage': 0.03}),
+    ({'prod', 'productivity', 'creator'}, {'cpu': 0.07, 'ram': 0.05, 'storage': 0.03}),
+)
 
-def normalize_text(v: Any) -> str:
-    return " ".join(str(v or "").strip().lower().split())
 
-def resolution_key(value: Any) -> str:
-    s = normalize_text(value)
-    if s in {"2160", "4k", "uhd", "3840x2160", "ultra hd"}:
-        return "2160"
-    if s in {"1440", "qhd", "wqhd", "2560x1440"}:
-        return "1440"
-    return "1080"
-
-def safe_float(v: Any, default: float = 0.0) -> float:
-    try:
-        x = float(v)
-        if math.isnan(x) or math.isinf(x):
-            return default
-        return x
-    except Exception:
-        return default
-
-def load_feedback(path: Path) -> List[Dict[str, Any]]:
-    if not path.exists():
-        return []
-    rows: List[Dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
+def load_feedback(path: Path) -> List[Row]:
+    """Read one JSON object per line, without the lines that are damaged."""
+    rows = []
+    for line in path.read_text(encoding='utf-8').splitlines() if path.exists() else ():
         try:
             rows.append(json.loads(line))
-        except Exception:
+        except ValueError:
             continue
     return rows
 
-def compute_profile_multipliers(rows: List[Dict[str, Any]]) -> Dict[str, float]:
-    if not rows:
-        return dict(DEFAULT_PROFILE_MULTIPLIERS)
 
-    rewards = defaultdict(float)
-    counts = defaultdict(int)
+def _weights(request: Row) -> Iterable[Dict[str, float]]:
+    """Yield what a request says about the parts that matter for it."""
+    genres = request.get('genres', [])
+    genres = {normalize_text(genre) for genre in ([genres] if isinstance(genres, str) else genres)}
+    yield RESOLUTION_WEIGHTS[resolution_key(request.get('resolution', '1080'))]
+    if safe_float(request.get('refresh', 60), 60) >= 144:
+        yield FAST_DISPLAY_WEIGHTS
+    for names, weights in GENRE_WEIGHTS:
+        if names & genres:
+            yield weights
 
-    for row in rows:
-        inp = row.get("input", {}) or {}
-        reward = safe_float(row.get("reward", 1.0), 1.0)
-        if reward <= 0:
-            continue
 
-        genres = inp.get("genres", [])
-        if isinstance(genres, str):
-            genres = [genres]
-        genres = [normalize_text(g) for g in genres if normalize_text(g)]
-        resolution = resolution_key(inp.get("resolution", "1080"))
-        refresh = int(safe_float(inp.get("refresh", 60), 60))
-
-        counts["rows"] += 1
-        if resolution == "2160":
-            rewards["gpu"] += 0.14
-        elif resolution == "1440":
-            rewards["gpu"] += 0.08
-        else:
-            rewards["cpu"] += 0.03
-
-        if refresh >= 144:
-            rewards["cpu"] += 0.05
-            rewards["gpu"] += 0.04
-
-        if any(g in genres for g in ["fps", "competitive", "valorant", "cs", "cs2"]):
-            rewards["cpu"] += 0.06
-            rewards["gpu"] += 0.03
-        if any(g in genres for g in ["rpg", "aaa", "action"]):
-            rewards["gpu"] += 0.05
-        if any(g in genres for g in ["mmo", "mmorpg"]):
-            rewards["cpu"] += 0.04
-            rewards["ram"] += 0.03
-        if any(g in genres for g in ["sim", "simulation"]):
-            rewards["cpu"] += 0.06
-            rewards["ram"] += 0.04
-            rewards["storage"] += 0.03
-        if any(g in genres for g in ["prod", "productivity", "creator"]):
-            rewards["cpu"] += 0.07
-            rewards["ram"] += 0.05
-            rewards["storage"] += 0.03
-
-    total = max(1, counts["rows"])
+def compute_profile_multipliers(rows: List[Row]) -> Dict[str, float]:
+    accepted = [row for row in rows if safe_float(row.get('reward', 1.0), 1.0) > 0]
+    if not accepted:
+        return dict.fromkeys(PARTS, 1.0)
+    total: Dict[str, float] = defaultdict(float)
+    for row in accepted:
+        for weights in _weights(row.get('input') or {}):
+            for part, weight in weights.items():
+                total[part] += weight
+    average = {part: total[part] / len(accepted) for part in PARTS}
     return {
-        "gpu": 1.0 + min(0.20, rewards["gpu"] / total),
-        "cpu": 1.0 + min(0.15, rewards["cpu"] / total),
-        "ram": 1.0 + min(0.12, rewards["ram"] / total),
-        "mb": 1.0 + min(0.05, rewards["cpu"] / total * 0.2),
-        "psu": 1.0 + min(0.05, rewards["gpu"] / total * 0.2),
-        "storage": 1.0 + min(0.08, rewards["storage"] / total),
+        'gpu': 1.0 + min(0.20, average['gpu']),
+        'cpu': 1.0 + min(0.15, average['cpu']),
+        'ram': 1.0 + min(0.12, average['ram']),
+        'mb': 1.0 + min(0.05, average['cpu'] * 0.2),
+        'psu': 1.0 + min(0.05, average['gpu'] * 0.2),
+        'storage': 1.0 + min(0.08, average['storage']),
     }
 
-def load_db_summary(db_path: Path) -> Dict[str, Any]:
-    if not db_path.exists():
-        return {"loaded": False, "components": 0, "prices": 0, "benchmarks": 0, "by_type": {}}
 
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+def _read(path: Path, query: str) -> List[sqlite3.Row]:
+    """Return the rows of a query, or none if the database lacks the table."""
+    with closing(sqlite3.connect(path)) as conn:
+        conn.row_factory = sqlite3.Row
+        try:
+            return conn.execute(query).fetchall()
+        except sqlite3.Error:
+            return []
 
-    summary = {"loaded": True, "components": 0, "prices": 0, "benchmarks": 0, "by_type": {}}
-    try:
-        rows = cur.execute("SELECT type, COUNT(*) AS cnt FROM components GROUP BY type").fetchall()
-        summary["by_type"] = {r["type"]: int(r["cnt"]) for r in rows}
-        summary["components"] = sum(summary["by_type"].values())
-    except Exception:
-        pass
 
-    try:
-        summary["prices"] = int(cur.execute("SELECT COUNT(*) FROM prices").fetchone()[0])
-    except Exception:
-        pass
+def load_db_summary(path: Path) -> Dict[str, Any]:
+    """Count what the database holds."""
+    if not path.exists():
+        return {'loaded': False, 'components': 0, 'prices': 0, 'benchmarks': 0, 'by_type': {}}
+    by_type = dict(map(tuple, _read(path, 'SELECT type, COUNT(*) FROM components GROUP BY type')))
+    prices, benchmarks = (sum(row[0] for row in _read(path, f'SELECT COUNT(*) FROM {table}')) for table in ('prices', 'benchmarks'))
+    return {'loaded': True, 'components': sum(by_type.values()), 'prices': prices, 'benchmarks': benchmarks, 'by_type': by_type}
 
-    try:
-        summary["benchmarks"] = int(cur.execute("SELECT COUNT(*) FROM benchmarks").fetchone()[0])
-    except Exception:
-        pass
 
-    conn.close()
-    return summary
+def _average_fps(samples: List[Row]) -> Dict[str, Any]:
+    known = {name: [sample[name] for sample in samples if sample[name] > 0] for name in ('avg_fps', 'low1_fps')}
+    return {'count': len(samples), **{name: round(mean(values), 2) if values else None for name, values in known.items()}}
 
-def load_benchmark_summary(db_path: Path) -> Dict[str, Any]:
-    if not db_path.exists():
-        return {"loaded": False, "by_game": {}, "by_resolution": {}, "by_component_type": {}}
 
-    conn = sqlite3.connect(str(db_path))
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-    summary = {
-        "loaded": True,
-        "by_game": {},
-        "by_resolution": {},
-        "by_component_type": {},
-        "samples": [],
-    }
+def load_benchmark_summary(path: Path) -> Dict[str, Any]:
+    """List the benchmarks of the database and average them per game, resolution and kind of part."""
+    if not path.exists():
+        return {'loaded': False, 'by_game': {}, 'by_resolution': {}, 'by_component_type': {}}
+    samples = [{
+        'type': row['type'], 'name': row['name'], 'game': row['game'], 'resolution': resolution_key(row['resolution']),
+        'setting': normalize_text(row['setting']), 'avg_fps': safe_float(row['avg_fps']),
+        'low1_fps': safe_float(row['low1_fps']), 'source_url': row['source_url'],
+    } for row in _read(path, """
+        SELECT c.type, c.name, b.game, b.resolution, b.setting, b.avg_fps, b.low1_fps, b.source_url
+        FROM benchmarks b JOIN components c ON c.id = b.component_id
+    """)]
+    summary: Dict[str, Any] = {'loaded': True}
+    for name, field in (('by_game', 'game'), ('by_resolution', 'resolution'), ('by_component_type', 'type')):
+        groups: Dict[str, List[Row]] = defaultdict(list)
+        for sample in samples:
+            groups[normalize_text(sample[field])].append(sample)
+        summary[name] = {key: _average_fps(group) for key, group in groups.items()}
+    return {**summary, 'samples': samples}
 
-    try:
-        rows = cur.execute("""
-            SELECT c.type, c.name, b.game, b.resolution, b.setting, b.avg_fps, b.low1_fps, b.source_url
-            FROM benchmarks b
-            JOIN components c ON c.id = b.component_id
-        """).fetchall()
-        by_game = defaultdict(list)
-        by_res = defaultdict(list)
-        by_type = defaultdict(list)
-
-        for r in rows:
-            item = {
-                "type": r["type"],
-                "name": r["name"],
-                "game": r["game"],
-                "resolution": resolution_key(r["resolution"]),
-                "setting": normalize_text(r["setting"]),
-                "avg_fps": safe_float(r["avg_fps"]),
-                "low1_fps": safe_float(r["low1_fps"]),
-                "source_url": r["source_url"],
-            }
-            summary["samples"].append(item)
-            by_game[normalize_text(r["game"])].append(item)
-            by_res[resolution_key(r["resolution"])].append(item)
-            by_type[normalize_text(r["type"])].append(item)
-
-        def aggregate(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-            if not rows:
-                return {}
-            avg_values = [x["avg_fps"] for x in rows if x["avg_fps"] > 0]
-            low_values = [x["low1_fps"] for x in rows if x["low1_fps"] > 0]
-            return {
-                "count": len(rows),
-                "avg_fps": round(mean(avg_values), 2) if avg_values else None,
-                "low1_fps": round(mean(low_values), 2) if low_values else None,
-            }
-
-        summary["by_game"] = {k: aggregate(v) for k, v in by_game.items()}
-        summary["by_resolution"] = {k: aggregate(v) for k, v in by_res.items()}
-        summary["by_component_type"] = {k: aggregate(v) for k, v in by_type.items()}
-    except Exception:
-        pass
-    finally:
-        conn.close()
-
-    return summary
-
-def build_catalog_snapshot() -> Dict[str, Any]:
-    return DEFAULT_CATALOGS
-
-def build_config(feedback_rows: List[Dict[str, Any]], db_summary: Dict[str, Any], benchmark_summary: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "profile_multipliers": compute_profile_multipliers(feedback_rows),
-        "db_summary": db_summary,
-        "benchmark_summary": benchmark_summary,
-        "meta": {
-            "feedback_rows": len(feedback_rows),
-            "has_db": bool(db_summary.get("loaded")),
-            "benchmark_samples": len(benchmark_summary.get("samples", [])),
-        },
-    }
-
-def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser()
-    p.add_argument("--feedback", type=str, default=str(FEEDBACK_PATH))
-    p.add_argument("--db", type=str, default=str(DB_PATH))
-    p.add_argument("--out-dir", type=str, default=str(ARTIFACT_DIR))
-    return p.parse_args()
 
 def main() -> None:
-    args = parse_args()
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--feedback', type=Path, default=ROOT / 'recommendation_feedback.jsonl')
+    parser.add_argument('--db', type=Path, default=DATA_DIR / 'pc.db')
+    parser.add_argument('--out-dir', type=Path, default=ROOT / 'artifacts')
+    args = parser.parse_args()
 
-    feedback_rows = load_feedback(Path(args.feedback))
-    db_summary = load_db_summary(Path(args.db))
-    benchmark_summary = load_benchmark_summary(Path(args.db))
-    config = build_config(feedback_rows, db_summary, benchmark_summary)
+    feedback = load_feedback(args.feedback)
+    database, benchmarks = load_db_summary(args.db), load_benchmark_summary(args.db)
+    config = {
+        'profile_multipliers': compute_profile_multipliers(feedback),
+        'db_summary': database,
+        'benchmark_summary': benchmarks,
+        'meta': {'feedback_rows': len(feedback), 'has_db': database['loaded'],
+                 'benchmark_samples': len(benchmarks.get('samples', []))},
+    }
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    for name, content in (('hybrid_config.json', config), ('catalog_snapshot.json', {f'{part}_catalog': [] for part in ('cpu', 'gpu', 'ram', 'mb', 'psu', 'storage')}),
+                          ('benchmark_summary.json', benchmarks)):
+        (args.out_dir / name).write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding='utf-8')
+        print(f'Saved: {args.out_dir / name}')
+    print('Calibration complete.')
 
-    (out_dir / "hybrid_config.json").write_text(
-        json.dumps(config, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (out_dir / "catalog_snapshot.json").write_text(
-        json.dumps(build_catalog_snapshot(), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    (out_dir / "benchmark_summary.json").write_text(
-        json.dumps(benchmark_summary, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
 
-    print(f"Saved: {out_dir / 'hybrid_config.json'}")
-    print(f"Saved: {out_dir / 'catalog_snapshot.json'}")
-    print(f"Saved: {out_dir / 'benchmark_summary.json'}")
-    print("Calibration complete.")
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

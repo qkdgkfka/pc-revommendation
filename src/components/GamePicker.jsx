@@ -1,34 +1,61 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { useApp } from "../state/context.jsx";
 import { GAME_CATEGORIES } from "../domain/options.js";
+import { useApp } from "../state/context.jsx";
 import { gameCategoryFor } from "../state/initialState.js";
 import GameArtwork from "./GameArtwork.jsx";
+import "./game-picker.css";
+
+/** The most and the least height of the list, and the space it keeps from the edge of the window. */
+const LIST_HEIGHT = 280;
+const LEAST_LIST_HEIGHT = 100;
+const MARGIN = 12;
+const GAP = "calc(100% + 5px)";
+
+/** Open the list below its button, or above it where only that side has room for it. */
+function placeList({ top: above, bottom }) {
+  const below = window.innerHeight - bottom;
+  const upward = below < LIST_HEIGHT && above > below;
+  const room = (upward ? above : below) - MARGIN;
+  return {
+    top: upward ? "auto" : GAP,
+    bottom: upward ? GAP : "auto",
+    maxHeight: Math.max(LEAST_LIST_HEIGHT, Math.min(LIST_HEIGHT, room)),
+  };
+}
+
+function optionForKey(key, index, count) {
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return (index + (key === "ArrowDown" ? 1 : -1) + count) % count;
+}
+
+/** The category and the game, for the recommendation or, with `manual`, for the build of the visitor. */
 export default function GamePicker({ manual = false }) {
   const { state, store } = useApp([
-      "games",
-      "csGameCategory",
-      "gameCategory",
-      "csGame",
-      "game",
-    ]),
-    [open, setOpen] = useState(false),
-    [position, setPosition] = useState({}),
-    wrapper = useRef(null),
-    trigger = useRef(null),
-    list = useRef(null),
-    id = useId();
-  const category = manual ? state.csGameCategory : state.gameCategory,
-    value = manual ? state.csGame : state.game,
-    games = open
-      ? state.games.filter(
-          (game) => gameCategoryFor(game.id, state.games) === category,
-        )
-      : [],
-    selected = state.games.find((game) => game.id === value);
+    "games",
+    "csGameCategory",
+    "gameCategory",
+    "csGame",
+    "game",
+  ]);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({});
+  const wrapper = useRef(null);
+  const trigger = useRef(null);
+  const list = useRef(null);
+  const id = useId();
+  const category = manual ? state.csGameCategory : state.gameCategory;
+  const value = manual ? state.csGame : state.game;
+  const games = open
+    ? state.games.filter(
+        (game) => gameCategoryFor(game.id, state.games) === category,
+      )
+    : [];
+  const selected = state.games.find((game) => game.id === value);
   useEffect(() => {
     if (!open) return;
-    const close = (e) => {
-      if (!wrapper.current?.contains(e.target)) setOpen(false);
+    const close = (event) => {
+      if (!wrapper.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -41,44 +68,25 @@ export default function GamePicker({ manual = false }) {
       )?.focus();
   }, [open]);
   function show() {
-    const rect = trigger.current.getBoundingClientRect(),
-      above = rect.top,
-      below = window.innerHeight - rect.bottom,
-      upward = below < 280 && above > below;
-    setPosition({
-      top: upward ? "auto" : "calc(100% + 5px)",
-      bottom: upward ? "calc(100% + 5px)" : "auto",
-      maxHeight: Math.max(100, Math.min(280, (upward ? above : below) - 12)),
-    });
+    setPosition(placeList(trigger.current.getBoundingClientRect()));
     setOpen(true);
   }
-  function keys(e) {
-    const options = [...list.current.children],
-      index = options.indexOf(document.activeElement);
-    if (e.key === "Escape") {
-      e.preventDefault();
+  function handleListKey(event) {
+    const { key } = event;
+    const options = [...list.current.children];
+    const index = options.indexOf(document.activeElement);
+    if (key === "Escape") {
+      event.preventDefault();
       setOpen(false);
       trigger.current.focus();
-    } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
-      e.preventDefault();
-      const next =
-        e.key === "Home"
-          ? 0
-          : e.key === "End"
-            ? options.length - 1
-            : (index + (e.key === "ArrowDown" ? 1 : -1) + options.length) %
-              options.length;
-      options[next]?.focus();
-    } else if (e.key.length === 1 && e.key !== " ") {
+    } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) {
+      event.preventDefault();
+      options[optionForKey(key, index, options.length)]?.focus();
+    } else if (key.length === 1 && key !== " ") {
+      const matches = (option) =>
+        option.textContent.toLowerCase().startsWith(key.toLowerCase());
       const match =
-        options.find(
-          (o, i) =>
-            i > index &&
-            o.textContent.toLowerCase().startsWith(e.key.toLowerCase()),
-        ) ||
-        options.find((o) =>
-          o.textContent.toLowerCase().startsWith(e.key.toLowerCase()),
-        );
+        options.slice(index + 1).find(matches) || options.find(matches);
       match?.focus();
     }
   }
@@ -89,19 +97,22 @@ export default function GamePicker({ manual = false }) {
         className={manual ? "custom-game-select" : "gsel"}
         aria-label="게임 카테고리"
         value={category}
-        onChange={(e) => store.chooseGameCategory(e.target.value, manual)}
+        onChange={(event) =>
+          store.chooseGameCategory(event.target.value, manual)
+        }
       >
-        {GAME_CATEGORIES.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.label}
+        {GAME_CATEGORIES.map(({ id: key, label }) => (
+          <option key={key} value={key}>
+            {label}
           </option>
         ))}
       </select>
       <div
         className="game-picker"
         ref={wrapper}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setOpen(false);
         }}
       >
         <button
@@ -114,9 +125,9 @@ export default function GamePicker({ manual = false }) {
           aria-controls={id}
           aria-expanded={open}
           onClick={() => (open ? setOpen(false) : show())}
-          onKeyDown={(e) => {
-            if (["ArrowDown", "ArrowUp"].includes(e.key)) {
-              e.preventDefault();
+          onKeyDown={(event) => {
+            if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+              event.preventDefault();
               show();
             }
           }}
@@ -138,7 +149,7 @@ export default function GamePicker({ manual = false }) {
           aria-label="게임 목록"
           hidden={!open}
           style={position}
-          onKeyDown={keys}
+          onKeyDown={handleListKey}
         >
           {games.map((game) => (
             <button

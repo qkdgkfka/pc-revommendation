@@ -11,14 +11,15 @@ from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
 from backend_patch import patch_saved_products
-import product_pages
-from downloads import AllowedRedirects, Download
-from pcbuilder import http, page_preview, part_images, runtime
-from pcbuilder.requests import MAX_REQUEST_TARGET_LENGTH, MAX_TEXT_LENGTH
+from pcbuilder import runtime
+from pcbuilder.common.downloads import AllowedRedirects, Download
+from pcbuilder.common.url_safety import safe_external_url
+from pcbuilder.products import product_pages
+from pcbuilder.products.product_images import retailer_image_url
+from pcbuilder.products.product_import import parse_product_page
 from pcbuilder.server import AppServer
-from product_images import retailer_image_url
-from product_import import parse_product_page
-from url_safety import safe_external_url
+from pcbuilder.web import http, page_preview, part_images
+from pcbuilder.web.requests import MAX_REQUEST_TARGET_LENGTH, MAX_TEXT_LENGTH
 
 
 class HttpSecurityTests(unittest.TestCase):

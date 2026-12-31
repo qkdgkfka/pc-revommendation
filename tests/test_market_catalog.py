@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import market_catalog as catalog
+from pcbuilder.shops import market_catalog as catalog
 
 
 class SavedRetailCatalogTests(unittest.TestCase):

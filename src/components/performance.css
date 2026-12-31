@@ -1,0 +1,74 @@
+/* What the build of the visitor achieves, beside the list of its parts. */
+.pc-performance {
+  padding: 20px 18px;
+}
+.pc-performance .use-panel {
+  padding-top: 15px;
+}
+.pc-performance .mode-toggle {
+  margin-bottom: 16px;
+}
+.sec-title {
+  margin-bottom: 10px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 700;
+}
+.res-row {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+.res-chip {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 4px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-surface);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.res-chip.selected {
+  border-color: var(--pc-blue-line);
+  background: var(--pc-blue-soft);
+  color: var(--pc-blue);
+}
+.res-chip:hover:not(.selected) {
+  border-color: var(--pc-blue);
+  color: var(--pc-blue);
+}
+.no-spec {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+}
+.no-spec-text {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-md);
+  font-weight: 700;
+}
+.fps-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 100px;
+  padding: 12px;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-bg);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  line-height: 1.6;
+}
+.fps-empty .spinner {
+  flex-shrink: 0;
+  border-color: var(--pc-blue-line);
+  border-top-color: var(--pc-blue);
+}

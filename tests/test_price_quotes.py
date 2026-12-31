@@ -7,8 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pcbuilder import database, pricing, quote_rules, retail, runtime
-from product_specs import normalize_specs
+from pcbuilder import runtime
+from pcbuilder.prices import database, pricing
+from pcbuilder.products.product_specs import normalize_specs
+from pcbuilder.shops import quote_rules, retail
 
 
 def offer(name, url, price=119000):
@@ -21,7 +23,7 @@ class PriceDatabaseTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / 'pc.db'
-        for name, value in (('DATA_DIR', self.path.parent), ('DB_PATH', self.path), ('DB_CACHE', {})):
+        for name, value in (('DB_PATH', self.path), ('DB_CACHE', {})):
             replaced = patch.object(runtime, name, value)
             replaced.start()
             self.addCleanup(replaced.stop)
@@ -59,7 +61,7 @@ class PriceDatabaseTests(unittest.TestCase):
                 self.assertTrue(row['image_url'].startswith('/api/part-image?'), row['image_url'])
 
     def test_unreadable_database_keeps_the_previous_prices(self):
-        database.init_db_schema()
+        database.create_tables(self.path)
         with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("INSERT INTO components(type, name) VALUES ('GPU', 'first')")
         database.ensure_db_cache_loaded()
@@ -67,14 +69,14 @@ class PriceDatabaseTests(unittest.TestCase):
         stamp = ('replaced',)
         with patch.object(database, 'database_stamp', return_value=stamp), \
                 patch.object(database, '_read_snapshot', side_effect=sqlite3.OperationalError('database is locked')) as read:
-            with self.assertLogs('pcbuilder.database', 'WARNING'):
+            with self.assertLogs('pcbuilder.prices.database', 'WARNING'):
                 database.ensure_db_cache_loaded()
             database.ensure_db_cache_loaded()
             self.assertEqual(1, read.call_count)  # A busy database is not asked again at once.
             self.assertEqual(['first'], [row['name'] for row in runtime.DB_CACHE['components']])
 
             runtime.DB_CACHE['_retry_at'] = 0
-            with self.assertLogs('pcbuilder.database', 'WARNING'):
+            with self.assertLogs('pcbuilder.prices.database', 'WARNING'):
                 database.ensure_db_cache_loaded()
             self.assertEqual(2, read.call_count)
 
@@ -88,7 +90,7 @@ class HostileSpecificationTests(unittest.TestCase):
                 self.assertNotIn('kit', specs)
 
     def test_one_unreadable_listing_is_reported_and_skipped(self):
-        with self.assertLogs('product_specs', 'WARNING'):
+        with self.assertLogs('pcbuilder.products.product_specs', 'WARNING'):
             self.assertEqual({}, normalize_specs({'name': 'Memory', 'spec_text': '9' * 400 + 'GB'}, 'ram'))
 
 

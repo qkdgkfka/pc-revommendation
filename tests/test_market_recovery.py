@@ -6,11 +6,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from backend_patch import patch_backend, patch_saved_products
-import market_catalog
-import services as server
 from test_market_sources import danawa_group, compuzone_row
 from urllib.error import HTTPError, URLError
+
+from backend_patch import patch_backend, patch_saved_products
+from pcbuilder.shops import market_catalog
+import services as server
 
 
 class MarketRecoveryTests(unittest.TestCase):

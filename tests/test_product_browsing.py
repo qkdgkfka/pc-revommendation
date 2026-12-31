@@ -117,6 +117,27 @@ class ProductBrowsingTests(unittest.TestCase):
         self.assertEqual(sorted([p['price'] for p in result['items']], reverse=True), [p['price'] for p in result['items']])
         self.assertEqual(['ASUS RTX 4070 SUPER'], [p['name'] for p in exact['items']])
 
+    def test_chip_maker_and_memory_of_a_graphics_card_compose(self):
+        names = ['SAPPHIRE RX 9070 XT D6 16GB 이엠텍', 'SAPPHIRE RX 7600 D6 8GB', 'ASUS RTX 5070 Ti D7 16GB']
+        with patch_backend(s, '_market_fetch_html', return_value=html_rows('gpu', 0, len(names), names)):
+            large = s.market_products_response('gpu', vendor='amd', vram='16', source='danawa')
+            distributed = s.market_products_response('gpu', maker='emtek', source='danawa')
+        self.assertEqual(names[:1], [p['name'] for p in large['items']])
+        self.assertEqual([], distributed['items'])
+
+    def test_a_chip_maker_finds_its_cards_in_either_alphabet(self):
+        radeon, geforce, arc = names = [
+            'XFX 라데온 RX 9060 XT SWIFT D6 16GB', '이엠텍 지포스 GT1030 D5 2GB', '[ASRock] 인텔 Arc B580 챌린저 D6 12GB']
+        with patch_backend(s, '_market_fetch_html', return_value=html_rows('gpu', 0, len(names), names)):
+            for query, found in [('AMD', [radeon]), ('엔비디아', [geforce]), ('nvidia', [geforce]), ('intel', [arc])]:
+                with self.subTest(query=query):
+                    result = s.market_products_response('gpu', query, source='danawa')
+                    self.assertEqual(found, [p['name'] for p in result['items']])
+            for vendor, found in [('amd', [radeon]), ('nvidia', [geforce]), ('intel', [arc])]:
+                with self.subTest(vendor=vendor):
+                    result = s.market_products_response('gpu', vendor=vendor, source='danawa')
+                    self.assertEqual(found, [p['name'] for p in result['items']])
+
     def test_fuzzy_series_provider_can_fall_back_to_known_chipset_queries(self):
         def fetch(url, provider, timeout=8):
             query = parse_qs(urlparse(url).query)['query'][0]

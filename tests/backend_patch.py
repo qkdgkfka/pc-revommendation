@@ -3,7 +3,7 @@ from contextlib import ExitStack
 import sys
 from unittest.mock import patch
 
-import market_catalog
+from pcbuilder.shops import market_catalog
 
 
 class ServicePatch:
@@ -36,7 +36,7 @@ class ServicePatch:
 
 def forget_estimates():
     """Estimates of the real services must not answer for replaced ones, nor the other way round."""
-    fps = sys.modules.get('pcbuilder.fps')
+    fps = sys.modules.get('pcbuilder.performance.fps')
     if fps:
         fps._fps_cache.clear()
 

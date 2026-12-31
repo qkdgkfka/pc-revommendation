@@ -1,21 +1,22 @@
 import React from "react";
 import { lowOneDetails } from "../domain/lowOne.js";
+import { oneDecimal } from "../domain/numbers.js";
+import { GRAPHICS_OPTIONS } from "../domain/options.js";
 import "./low-one.css";
 
-const format = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-
-export default function LowOneMetric({ fps, option = "high" }) {
-  const info = lowOneDetails(fps, option);
+/** The 1% Low of every graphics option that the chart above it shows. */
+export default function LowOneMetric({ fps }) {
   return (
-    <div className="pc-low1-metric">
-      <div>
-        <span>고옵 · 1% Low</span>
-        <strong>
-          {info.value === null
-            ? "자료 없음"
-            : `${format.format(info.value)} FPS`}
-        </strong>
-      </div>
-    </div>
+    <dl className="pc-low1-metric" aria-label="그래픽 옵션별 1% Low">
+      {GRAPHICS_OPTIONS.map(({ key, label }) => {
+        const { value } = lowOneDetails(fps, key);
+        return (
+          <div key={key}>
+            <dt>{label} · 1% Low</dt>
+            <dd>{value === null ? "자료 없음" : `${oneDecimal(value)} FPS`}</dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

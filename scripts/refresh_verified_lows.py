@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-from datetime import datetime, timezone
+from datetime import datetime
 import gzip
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -21,10 +20,11 @@ from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atomic_files import write_atomically
-from downloads import download_source
-from game_database import save_snapshot
-from scripts.refresh_game_data import B2G as REVIEW_URL, CSV_URL, GAMES, GPU_IDS, normalized, parse_b2g
+from pcbuilder.common.downloads import download_source  # noqa: E402
+from pcbuilder.common.files import write_atomically  # noqa: E402
+from pcbuilder.performance.game_database import save_snapshot  # noqa: E402
+from scripts.game_sources import normalized, now, replace_source, sha256  # noqa: E402
+from scripts.refresh_game_data import B2G as REVIEW_URL, CSV_URL, GAMES, GPU_IDS, parse_b2g  # noqa: E402
 
 MAX_RESPONSE_BYTES = 4_000_000
 LOW_COLUMN = '1% low average FPS'
@@ -48,10 +48,6 @@ WORKLOADS = {
     'starfield': 'Wilderness outside Jamison',
     'space_marine2': 'Sequence not specified in the review text',
 }
-
-
-def sha256(raw):
-    return hashlib.sha256(raw).hexdigest()
 
 
 def fetch(url):
@@ -119,8 +115,8 @@ def parse_source(html, csv_text, collected_at):
             workload_note=WORKLOADS[row['game']],
             collection_method='verified_original_csv',
             source_dataset='Back2Gaming GPUDB-Q1-2025 RTX5070 review',
-            raw_csv_sha256=sha256(csv_text.encode('utf-8')),
-            raw_html_sha256=sha256(html.encode('utf-8')),
+            raw_csv_sha256=sha256(csv_text),
+            raw_html_sha256=sha256(html),
         )
     return rows, pending
 
@@ -128,7 +124,7 @@ def parse_source(html, csv_text, collected_at):
 def refresh(snapshot_path, database_path, evidence_dir, fetcher=fetch):
     """Fail before mutation on fetch/parser errors; retain unrelated snapshot data."""
     snapshot_path, evidence_dir = Path(snapshot_path), Path(evidence_dir)
-    checked = datetime.now(timezone.utc).isoformat()
+    checked = now()
     raw_html, raw_csv = fetcher(REVIEW_URL), fetcher(CSV_URL)
     if any(not isinstance(raw, bytes) or len(raw) > MAX_RESPONSE_BYTES for raw in (raw_html, raw_csv)):
         raise ValueError('Invalid or oversized source response')
@@ -147,14 +143,9 @@ def refresh(snapshot_path, database_path, evidence_dir, fetcher=fetch):
 
     snapshot = json.loads(snapshot_path.read_text(encoding='utf-8'))
     prior = [r for r in snapshot.get('measurements', []) if r.get('source_url') == REVIEW_URL]
-    snapshot['measurements'] = [r for r in snapshot.get('measurements', [])
-                                if r.get('source_url') != REVIEW_URL] + rows
-    snapshot['pending_measurements'] = [r for r in snapshot.get('pending_measurements', [])
-                                       if r.get('source_url') != REVIEW_URL] + pending
-    source = {'url': REVIEW_URL, 'html_sha256': sha256(raw_html), 'csv_sha256': sha256(raw_csv),
-              'collected_at': checked, 'raw_evidence': evidence,
-              'low_metric_label': LOW_COLUMN, 'validated_measurements': len(rows)}
-    snapshot['sources'] = [s for s in snapshot.get('sources', []) if s.get('url') != REVIEW_URL] + [source]
+    replace_source(snapshot, REVIEW_URL, rows, pending, {
+        'url': REVIEW_URL, 'html_sha256': sha256(raw_html), 'csv_sha256': sha256(raw_csv), 'collected_at': checked,
+        'raw_evidence': evidence, 'low_metric_label': LOW_COLUMN, 'validated_measurements': len(rows)})
     snapshot['collected_at'] = checked
     encoded = json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
     # SQLite updates only game snapshot tables inside its transaction. A failed

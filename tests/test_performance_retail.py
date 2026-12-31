@@ -4,8 +4,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-from market_search import ProductPager
-from pcbuilder import retail, runtime
+from pcbuilder import runtime
+from pcbuilder.shops import retail
+from pcbuilder.shops.market_search import ProductPager
 
 
 class RetailPerformanceTests(unittest.TestCase):

@@ -1,109 +1,105 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  effectivePrice,
-  fullProductName,
-  money,
-  priceProvenance,
-} from "../domain/products.js";
-import { partImageUrl, imageFallbackUrl } from "../domain/images.js";
+import { partImageUrl, showNoImage } from "../domain/images.js";
+import { fullProductName } from "../domain/names.js";
+import { effectivePrice, money, priceProvenance } from "../domain/prices.js";
+import "./part-preview.css";
+
+const DELAY = 220;
+const MARGIN = 12;
+const WIDTH = 260;
+const HEIGHT = 300;
+
+/** Find the place beside a row, on its left where the right has no room, and always inside the window. */
+function besideRow({ top, left, right }) {
+  const lastLeft = window.innerWidth - WIDTH - MARGIN;
+  const lastTop = window.innerHeight - HEIGHT - MARGIN;
+  const beside =
+    right + MARGIN > lastLeft ? left - WIDTH - MARGIN : right + MARGIN;
+  return {
+    left: Math.max(MARGIN, Math.min(beside, lastLeft)),
+    top: Math.max(MARGIN, Math.min(top, lastTop)),
+  };
+}
+
+function Popover({ part, type, id, position }) {
+  const price = effectivePrice(part);
+  const provenance = priceProvenance(part);
+  return createPortal(
+    <div
+      className="part-preview-popover"
+      id={id}
+      role="tooltip"
+      style={position}
+    >
+      <div className="preview-image-wrap">
+        <img
+          src={partImageUrl(part, type)}
+          alt={`${fullProductName(part)} 대표 이미지`}
+          onError={showNoImage}
+        />
+      </div>
+      <div className="preview-caption">
+        <strong className="preview-name">{fullProductName(part)}</strong>
+        <span className="preview-price">
+          {price == null ? "가격 미확인" : money(price)}
+        </span>
+        {provenance.text && (
+          <span className="preview-source">{provenance.text}</span>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /** Recommendation rows retain the delayed photo/price preview and keyboard access. */
 export default function PartPreview({ part, type, children }) {
-  const [position, setPosition] = useState(null),
-    target = useRef(null),
-    timer = useRef(null),
-    id = useId();
+  const [position, setPosition] = useState(null);
+  const target = useRef(null);
+  const timer = useRef(null);
+  const id = useId();
+  const open = Boolean(position);
   const close = () => {
     clearTimeout(timer.current);
     setPosition(null);
   };
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useEffect(() => {
-    if (!position) return;
-    const key = (e) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("keydown", key);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      document.removeEventListener("keydown", key);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, [Boolean(position)]);
   const show = () => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const rect = target.current?.getBoundingClientRect();
-      if (!rect) return;
-      const margin = 12,
-        width = 260,
-        height = 300;
-      let left = rect.right + margin;
-      if (left + width > window.innerWidth - margin)
-        left = rect.left - width - margin;
-      left = Math.max(
-        margin,
-        Math.min(left, window.innerWidth - width - margin),
-      );
-      setPosition({
-        left,
-        top: Math.max(
-          margin,
-          Math.min(rect.top, window.innerHeight - height - margin),
-        ),
-      });
-    }, 220);
+      if (rect) setPosition(besideRow(rect));
+    }, DELAY);
   };
-  const price = effectivePrice(part);
-  const provenance = priceProvenance(part);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [open]);
   return (
     <div
       ref={target}
       className="part-preview-target"
-      aria-describedby={position ? id : undefined}
+      aria-describedby={open ? id : undefined}
       onMouseEnter={show}
       onMouseLeave={close}
       onFocus={show}
       onBlur={close}
     >
       {children}
-      {position
-        ? createPortal(
-            <div
-              className="part-preview-popover show"
-              id={id}
-              role="tooltip"
-              style={position}
-            >
-              <div className="preview-image-wrap">
-                <img
-                  src={partImageUrl(part, type)}
-                  alt={fullProductName(part) + " 대표 이미지"}
-                  onError={(e) => {
-                    if (!e.currentTarget.dataset.failed) {
-                      e.currentTarget.dataset.failed = "1";
-                      e.currentTarget.src = imageFallbackUrl();
-                    }
-                  }}
-                />
-              </div>
-              <div className="preview-caption">
-                <strong className="preview-name">
-                  {fullProductName(part)}
-                </strong>
-                <span className="preview-price">
-                  {price == null ? "가격 미확인" : money(price)}
-                </span>
-                {provenance.text && (
-                  <span className="preview-source">{provenance.text}</span>
-                )}
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
+      {open ? (
+        <Popover part={part} type={type} id={id} position={position} />
+      ) : null}
     </div>
   );
 }

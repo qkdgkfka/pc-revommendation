@@ -1,23 +1,21 @@
 import React from "react";
-import { nonNegativeNumber } from "../domain/numbers.js";
-import { safeExternalUrl } from "../domain/urls.js";
-const display = (value) => {
+import { nonNegativeNumber, oneDecimal } from "../domain/numbers.js";
+import "./graphics-details.css";
+
+const MODES = ["upscale", "fg2", "mfg4"];
+
+function display(value) {
   const number = nonNegativeNumber(value);
-  return number === null
-    ? "—"
-    : number.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
-};
+  return number === null ? "—" : oneDecimal(number);
+}
+
 /** Loaded only after the user expands graphics details. */
 export default function GraphicsDetails({ fps, id }) {
-  const rows = (fps.graphics_modes || []).filter(
-    (row) => row.supported && ["upscale", "fg2", "mfg4"].includes(row.id),
-  );
-  const unavailable = (fps.graphics_modes || []).filter(
+  const modes = fps.graphics_modes || [];
+  const rows = modes.filter((row) => row.supported && MODES.includes(row.id));
+  const unavailable = modes.filter(
     (row) =>
-      !row.supported &&
-      ["upscale_unavailable", "fg2_unavailable", "mfg4_unavailable"].includes(
-        row.id,
-      ),
+      !row.supported && MODES.some((mode) => row.id === `${mode}_unavailable`),
   );
   return (
     <div id={id} className="graphics-panel">
@@ -35,6 +33,7 @@ export default function GraphicsDetails({ fps, id }) {
               {row.generated && row.render_fps != null ? (
                 <span>렌더링 예상 {display(row.render_fps)} FPS</span>
               ) : null}
+              <span>1% Low {display(row.low1_fps)} FPS</span>
             </div>
             {row.method !== "mode_measurement" && row.range ? (
               <p>
@@ -43,8 +42,8 @@ export default function GraphicsDetails({ fps, id }) {
             ) : null}
             {row.preset_label || row.reference_resolution ? (
               <p>
-                {row.preset_label ? row.preset_label + " · " : ""}기준 자료{" "}
-                {row.reference_resolution}p
+                {row.preset_label ? row.preset_label + " · " : ""}
+                {row.reference_resolution}p 기준
               </p>
             ) : null}
             {row.calibration_basis ? <p>{row.calibration_basis}</p> : null}
@@ -52,25 +51,6 @@ export default function GraphicsDetails({ fps, id }) {
               <p>{row.calibration_workload_note}</p>
             ) : null}
             {row.support_note ? <p>{row.support_note}</p> : null}
-            {[
-              ...new Set(
-                row.calibration_sources?.length
-                  ? row.calibration_sources
-                  : [row.source_url],
-              ),
-            ]
-              .map(safeExternalUrl)
-              .filter(Boolean)
-              .map((url, index) => (
-                <a
-                  key={url}
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  측정 출처{index ? " " + (index + 1) : ""}
-                </a>
-              ))}
           </div>
         ))
       ) : !unavailable.length ? (

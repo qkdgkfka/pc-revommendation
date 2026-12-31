@@ -6,8 +6,9 @@ from unittest.mock import patch
 from urllib.error import URLError
 
 from backend_patch import patch_saved_products
-from market_search import ProductPager
-from pcbuilder import product_browser, retail, runtime
+from pcbuilder import runtime
+from pcbuilder.shops import product_browser, retail
+from pcbuilder.shops.market_search import ProductPager
 
 
 class RequestDeadlineTests(unittest.TestCase):

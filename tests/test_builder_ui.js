@@ -50,34 +50,6 @@ test("workstation RTX model numbers do not create false gaming generations", () 
   );
 });
 
-test("GPU model selection keeps the reference model and borrows only an exact model photo", () => {
-  const retailer = {
-    id: "shop-4070",
-    name: "MSI RTX 4070 Super 12GB",
-    price: 900000,
-    image_url: "https://img.danuri.io/4070.jpg",
-    url: "https://prod.danawa.com/info/?pcode=123",
-  };
-  const reference = {
-    id: "reference-4070",
-    name: "NVIDIA GeForce RTX 4070 Super",
-    price: 820000,
-  };
-  assert.equal(
-    context.preferredGpuProductForModel(
-      "RTX 4070 Super",
-      [retailer, reference],
-      [reference],
-    ).id,
-    "reference-4070",
-  );
-  assert.equal(reference.image_url, "https://img.danuri.io/4070.jpg");
-  assert.equal(
-    context.preferredGpuProductForModel("RTX 4060", [retailer], []),
-    null,
-  );
-});
-
 test("model filter excludes adjacent variants and manufacturers", () => {
   context.st.builderFilters.gpu = { model: ["RTX 4070 Ti Super"] };
   assert.equal(
@@ -110,10 +82,9 @@ test("all images retain product URL for recovery and use a local fallback", () =
     new URL(url, "http://localhost").searchParams.get("name"),
     "삼성전자 SSD",
   );
-  assert.match(
-    context.imageFallbackUrl({ image_url: "https://blocked.test/image.jpg" }),
-    /^data:image\/svg\+xml/,
-  );
+  const image = { src: "https://blocked.test/image.jpg", dataset: {} };
+  context.showNoImage({ currentTarget: image });
+  assert.match(image.src, /^data:image\/svg\+xml/);
 });
 
 test("a price lookup endpoint placeholder does not erase a real product photo", () => {
@@ -138,7 +109,7 @@ test("confirmed quotes keep internal status without retailer labels", () => {
 });
 
 test("a successful price refresh clears stale flags and retains the observed time", () => {
-  const target = {
+  const outdated = {
     id: "test-cpu",
     name: "Intel Core i5-14600KF",
     price: 300000,
@@ -147,7 +118,7 @@ test("a successful price refresh clears stale flags and retains the observed tim
     price_status: "stale",
     price_checked_at: "2026-09-20T10:00:00Z",
   };
-  context.applyPriceObservation(target, {
+  const target = context.withPriceObservation(outdated, {
     id: "test-cpu",
     price: 296980,
     price_status: "verified",

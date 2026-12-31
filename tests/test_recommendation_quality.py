@@ -1,14 +1,19 @@
 """Observable quality, budget and performance steps; no retailer/network IO."""
 import copy
-import random
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
 
-from backend_patch import patch_saved_products
-from pcbuilder import database, fps_model, recommendation as rec
-from server_catalogs import CATALOGS
 from test_recommendation_ordering import plan
+
+from backend_patch import patch_saved_products
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.performance import fps_model
+from pcbuilder.prices import database
+from pcbuilder.recommendation import inventory
+from pcbuilder.recommendation.candidates import build_tier_candidates
+from pcbuilder.recommendation.tiers import select_ordered_tier_plans, tier_upgrade_quality
+from pcbuilder.shops import product_browser
 
 
 class ComponentQualityTests(unittest.TestCase):
@@ -26,8 +31,7 @@ class ComponentQualityTests(unittest.TestCase):
     def choose(self, kind, products, budget=3000000):
         base = self.inventory[kind][0]
         self.inventory[kind] = [dict(base, **item) for item in products]
-        candidates = rec.build_tier_candidates({'budget_max': budget}, 'mid', random.Random(0),
-                                              inventory=self.inventory)
+        candidates = build_tier_candidates({'budget_max': budget}, 'mid', inventory=self.inventory)
         self.assertTrue(candidates)
         return candidates[0]['parts'][kind]['id']
 
@@ -79,11 +83,11 @@ class ComponentQualityTests(unittest.TestCase):
                              image_url=f'https://img.danuri.io/ram-{index}.jpg',
                              price_source='danawa_live', price_status='verified',
                              price_checked_at=datetime.now(timezone.utc).isoformat()))
-        with patch.object(rec.product_browser, 'market_products_response',
+        with patch.object(product_browser, 'market_products_response',
                           side_effect=lambda kind, **kw: {'items': rows if kind == 'ram' else []}), \
              patch_saved_products(), \
-             patch.object(rec, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
-            found = rec.verified_recommendation_inventory()['ram']
+             patch.object(inventory, 'fetch_product_image', return_value=(b'photo', 'image/jpeg')):
+            found = inventory.verified_recommendation_inventory()['ram']
         self.assertTrue({'value', 'fast'}.issubset({p['id'] for p in found}))
 
 
@@ -92,7 +96,7 @@ class MeaningfulTierTests(unittest.TestCase):
         low = plan('low', gpu=50)
         small = plan('small', gpu=53, score=10000)
         clear = plan('clear', gpu=60)
-        selected = rec.select_ordered_tier_plans({'low': [low], 'mid': [small, clear]})
+        selected = select_ordered_tier_plans({'low': [low], 'mid': [small, clear]})
         self.assertEqual('clear', selected['mid']['name'])
 
     def test_cpu_limited_game_can_upgrade_with_same_gpu_and_real_fps_gain(self):
@@ -100,16 +104,16 @@ class MeaningfulTierTests(unittest.TestCase):
         high = plan('high', gpu=60, cpu=70, fps=140, low1=100)
         high['parts']['gpu'] = dict(low['parts']['gpu'])
         low['fps'] = {'bottleneck': {'limiting_component': 'cpu'}}
-        self.assertGreater(rec.tier_upgrade_quality(low, high), 0)
+        self.assertGreater(tier_upgrade_quality(low, high), 0)
 
     def test_extra_cpu_cost_without_game_gain_is_not_a_tier(self):
         low = plan('low', gpu=60, cpu=50, fps=100)
         high = plan('high', gpu=60, cpu=80, fps=100)
-        self.assertLess(rec.tier_upgrade_quality(low, high), 0)
+        self.assertLess(tier_upgrade_quality(low, high), 0)
 
     def test_work_tiers_need_more_than_two_score_points(self):
         low, high = plan('low'), plan('high')
         low['mode'] = high['mode'] = 'work'
         low['debug']['ordering_metrics']['work'] = 70
         high['debug']['ordering_metrics']['work'] = 72
-        self.assertLess(rec.tier_upgrade_quality(low, high), 0)
+        self.assertLess(tier_upgrade_quality(low, high), 0)

@@ -1,94 +1,126 @@
+import { createBuilderDomain } from "../domain/builder.js";
+import { createBuildSelection } from "./buildSelection.js";
 import { catalogPatch } from "./catalog.js";
 import { createFpsCalculator } from "./fpsCalculator.js";
 import {
+  gameCategoryFor,
   initialState,
   recommendationDefaults,
-  gameCategoryFor,
 } from "./initialState.js";
-export { initialState, gameCategoryFor } from "./initialState.js";
-import { createBuilderDomain } from "../domain/builder.js";
+import { createManualFps } from "./manualFps.js";
+import { createPartsCheck } from "./partsCheck.js";
+import { createPriceHistory } from "./priceHistory.js";
+import { createProductBrowser } from "./productBrowser.js";
+import { createRecommendations } from "./recommendations.js";
 import {
-  createRequestManager,
   createJsonClient,
+  createRequestManager,
   errorMessage,
   runRequest,
+  settled,
 } from "./requests.js";
-import { createProductBrowser } from "./productBrowser.js";
-import { createBuildSelection } from "./buildSelection.js";
-import { createManualFps } from "./manualFps.js";
-import { createRecommendations } from "./recommendations.js";
+
+const CATALOG_TIMEOUT = 5000;
+// A change of one of these ends the requests that were made for the earlier choice.
+const PRODUCT_CHOICES = [
+  "productQuery",
+  "productSource",
+  "productSort",
+  "builderFilters",
+];
+const FPS_CHOICES = ["csGame", "csRes", "csMode", "refresh"];
+const RECOMMENDATION_CHOICES = Object.keys(recommendationDefaults);
+// The product list is worked out from these.
+const DOMAIN_KEYS = [
+  ...PRODUCT_CHOICES,
+  ...["browse", "builderPart", "catalogs", "pinned", "productFacets"],
+];
+
 export function createAppStore(options = {}) {
-  let state = initialState(options.catalogs),
-    listeners = new Set();
+  const listeners = new Set();
   const requests = createRequestManager();
   const fetcher = options.fetch || ((...args) => globalThis.fetch(...args));
-  const json = createJsonClient(fetcher, options.baseUrl || "");
+  const json = createJsonClient(fetcher, options.baseUrl);
+  let state = initialState(options.catalogs);
   const getState = () => state;
-  const domainKeys = [
-    "browse",
-    "builderFilters",
-    "builderPart",
-    "catalogs",
-    "pinned",
-    "productFacets",
-    "productQuery",
-    "productSort",
-    "productSource",
-  ];
+
   let domainState, builderDomain;
-  const domain = () => {
-    if (
-      !domainState ||
-      domainKeys.some((key) => domainState[key] !== state[key])
-    ) {
+  function domain() {
+    if (DOMAIN_KEYS.some((key) => domainState?.[key] !== state[key])) {
       domainState = state;
       builderDomain = createBuilderDomain(state);
     }
     return builderDomain;
-  };
-  const publish = (patch) => {
-    if (!Object.keys(patch).some((key) => !Object.is(state[key], patch[key])))
+  }
+
+  function publish(patch) {
+    if (Object.keys(patch).every((key) => Object.is(state[key], patch[key])))
       return;
     state = { ...state, ...patch };
     listeners.forEach((listener) => listener());
-  };
+  }
+
+  function stopLoadingProducts(browse) {
+    const stopped = { ...browse };
+    for (const [type, list] of Object.entries(state.browse))
+      if (list.loading) {
+        requests.cancel(`products:${type}`);
+        stopped[type] = { ...list, loading: false };
+      }
+    return stopped;
+  }
+
+  /** Take over choices of the visitor. */
   function update(patch) {
-    patch = Object.fromEntries(
+    const changes = Object.fromEntries(
       Object.entries(patch).filter(
         ([key, value]) => !Object.is(state[key], value),
       ),
     );
+    const affects = (choices) => choices.some((key) => key in changes);
     if (
-      ["productQuery", "productSource", "productSort", "builderFilters"].some(
-        (k) => k in patch,
-      )
-    ) {
-      for (const [type, browse] of Object.entries(state.browse))
-        if (browse.loading) {
-          requests.cancel("products:" + type);
-          patch.browse = {
-            ...(patch.browse || state.browse),
-            [type]: { ...browse, loading: false },
-          };
-        }
-    }
-    if (["csGame", "csRes", "csMode", "refresh"].some((k) => k in patch)) {
+      affects(PRODUCT_CHOICES) &&
+      Object.values(state.browse).some(({ loading }) => loading)
+    )
+      changes.browse = stopLoadingProducts(changes.browse || state.browse);
+    if (affects(FPS_CHOICES)) {
       requests.cancel("fps");
-      if (state.fps.loading) patch.fps = { ...state.fps, loading: false };
+      if (state.fps.loading) changes.fps = { ...state.fps, loading: false };
     }
-    if (
-      Object.keys(recommendationDefaults).some((k) => k in patch) &&
-      state.recommendation.loading
-    ) {
+    if (affects(RECOMMENDATION_CHOICES) && state.recommendation.loading) {
       requests.cancel("recommendation");
-      patch.recommendation = {
-        loading: false,
+      changes.recommendation = settled({
         error: "요청을 취소했습니다.",
         kind: "cancelled",
-      };
+      });
     }
-    publish(patch);
+    publish(changes);
   }
+
+  function loadCatalog() {
+    const entry = requests.start(
+      "catalog",
+      "compact",
+      (signal) => json("/api/catalog?compact=1", signal),
+      CATALOG_TIMEOUT,
+    );
+    return runRequest(entry, {
+      onSuccess: (data) => publish(catalogPatch(data, state)),
+      onError: (error) => publish({ catalogError: errorMessage(error) }),
+    });
+  }
+
+  function chooseGameCategory(category, manual = false) {
+    const first = state.games.find(
+      ({ id }) => gameCategoryFor(id, state.games) === category,
+    )?.id;
+    update(
+      manual
+        ? { csGameCategory: category, csGame: first || state.csGame }
+        : { gameCategory: category, game: first || state.game },
+    );
+  }
+
   const services = {
     getState,
     publish,
@@ -99,45 +131,10 @@ export function createAppStore(options = {}) {
     timeout: options.timeout,
   };
   const manualFps = createManualFps(services);
-  const { cancelFps } = manualFps;
   const browser = createProductBrowser(services);
-  const { loadProducts } = browser;
-  const build = createBuildSelection({ ...services, cancelFps });
-  const recommendations = createRecommendations({
-    ...services,
-    cancelFps,
-    loadProducts,
-  });
-  function loadCatalog() {
-    const entry = requests.start(
-      "catalog",
-      "compact",
-      (signal) => json("/api/catalog?compact=1", signal),
-      5000,
-    );
-    return runRequest(entry, {
-      onSuccess: (data) => publish(catalogPatch(data, state)),
-      onError: (error) => publish({ catalogError: errorMessage(error) }),
-    });
-  }
-  function chooseGameCategory(category, manual = false) {
-    const games = state.games.filter(
-      (g) => gameCategoryFor(g.id, state.games) === category,
-    );
-    update(
-      manual
-        ? { csGameCategory: category, csGame: games[0]?.id || state.csGame }
-        : { gameCategory: category, game: games[0]?.id || state.game },
-    );
-  }
+  const shared = { ...services, ...manualFps, ...browser };
+
   return {
-    ...createFpsCalculator({
-      getState,
-      publish,
-      requests,
-      json,
-      timeout: options.timeout,
-    }),
     getState,
     subscribe: (listener) => {
       listeners.add(listener);
@@ -146,14 +143,16 @@ export function createAppStore(options = {}) {
     domain,
     update,
     setView: (activeView) => update({ activeView }),
-    ...browser,
-    retryProducts: (type = state.builderPart) =>
-      loadProducts(type, { force: true }),
-    ...build,
-    ...manualFps,
-    ...recommendations,
     loadCatalog,
     chooseGameCategory,
+    ...browser,
+    retryProducts: (type) => browser.loadProducts(type, { force: true }),
+    ...createBuildSelection(shared),
+    ...manualFps,
+    ...createFpsCalculator(services),
+    ...createPartsCheck(services),
+    ...createPriceHistory(services),
+    ...createRecommendations(shared),
     destroy: () => {
       requests.cancelAll();
       listeners.clear();

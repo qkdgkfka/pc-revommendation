@@ -1,9 +1,11 @@
 import unittest
 from unittest.mock import patch
-import game_benchmarks as benchmarks
-import game_database
 from collections import defaultdict
-from server_catalogs import CATALOGS, GAME_FPS_PROFILES
+
+from pcbuilder.catalogs.game_catalog import GAME_FPS_PROFILES
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.paths import ROOT
+from pcbuilder.performance import game_benchmarks as benchmarks, game_database, measurements
 
 
 def observation(gpu, fps, *, cpu='fast', resolution='1080', low=None):
@@ -20,11 +22,11 @@ class EmpiricalFpsTests(unittest.TestCase):
         import sys
         result = subprocess.run([sys.executable, '-c', '''
 import copy
-from server_catalogs import GAME_FPS_PROFILES
+from pcbuilder.catalogs.game_catalog import GAME_FPS_PROFILES
 before = copy.deepcopy(GAME_FPS_PROFILES)
 import pcbuilder.runtime
 assert before == GAME_FPS_PROFILES, 'Server import changed validation profiles'
-'''], capture_output=True, text=True, cwd=benchmarks.SNAPSHOT_PATH.parent.parent)
+'''], capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(0, result.returncode, result.stderr)
 
     def setUp(self):
@@ -88,7 +90,7 @@ assert before == GAME_FPS_PROFILES, 'Server import changed validation profiles'
         self.assertEqual('benchmark_calibrated', evidence['method'])
 
     def test_resolution_curve_does_not_cross_context_or_extrapolate(self):
-        from benchmark_interpolation import paired_transfer
+        from pcbuilder.performance.benchmark_interpolation import paired_transfer
         gpu = self.catalogs['gpu'][0]
         index = {row['id']: row for row in self.catalogs['gpu']}
         start = observation('small', 100)
@@ -195,9 +197,9 @@ assert before == GAME_FPS_PROFILES, 'Server import changed validation profiles'
 
     def test_all_exact_snapshot_conditions_preserve_source_values(self):
         with patch.object(game_database, 'load_snapshot', return_value=None):
-            benchmarks.clear_caches()
-            rows = benchmarks.load_measurements()
-        self.addCleanup(benchmarks.clear_caches)
+            measurements.clear_caches()
+            rows = measurements.load_measurements()
+        self.addCleanup(measurements.clear_caches)
         groups = defaultdict(list)
         for row in rows:
             groups[tuple(row[key] for key in ('game', 'gpu_id', 'cpu_id', 'resolution', 'preset'))].append(row)

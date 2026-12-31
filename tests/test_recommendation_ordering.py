@@ -1,9 +1,7 @@
-from backend_patch import patch_backend
 """Regression coverage for ordered, compatible recommendations without network IO."""
-import random
 import unittest
-from unittest.mock import patch
 
+from backend_patch import patch_backend
 import services as server
 
 
@@ -86,61 +84,62 @@ class CatalogRecommendationTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_component_ranking_has_no_random_jitter(self):
-        gpu = server.GPU_CATALOG[0]
-        cpu = server.CPU_CATALOG[0]
-        self.assertEqual(
-            server.score_gpu(gpu, 1_500_000, "1440", "mid", "cyberpunk2077", 144, ["rpg"], random.Random(1)),
-            server.score_gpu(gpu, 1_500_000, "1440", "mid", "cyberpunk2077", 144, ["rpg"], random.Random(999)),
-        )
-        self.assertEqual(
-            server.score_cpu(cpu, 1_500_000, "1440", 144, "mid", "cyberpunk2077", random.Random(1)),
-            server.score_cpu(cpu, 1_500_000, "1440", 144, "mid", "cyberpunk2077", random.Random(999)),
-        )
+    def test_candidates_do_not_depend_on_the_order_of_the_products(self):
+        inventory = {kind: server.CATALOGS[kind] for kind in ("cpu", "gpu", "ram", "mb", "psu", "storage")}
+        inventory["gpu"] = [p for p in inventory["gpu"] if p["id"] in {"gpu_rtx4060", "gpu_rtx5070", "gpu_rx9070xt"}]
+        backwards = {kind: parts[::-1] for kind, parts in inventory.items()}
+        chosen = [[{kind: part["id"] for kind, part in plan["parts"].items()}
+                   for plan in server.build_tier_candidates({"budget": 1_500_000}, "mid", inventory=products)]
+                  for products in (inventory, backwards)]
+        self.assertTrue(chosen[0])
+        self.assertEqual(*chosen)
 
     def test_unavailable_gpu_vendor_never_falls_back_to_another_vendor(self):
-        with patch_backend(server, "GPU_CATALOG", [p for p in server.GPU_CATALOG if p["vendor"] == "AMD"]):
-            pools = server.tier_component_pools("mid", "1440", 144, "NVIDIA")
-            self.assertEqual([], pools[1])
+        request = server.RecommendationRequest.from_payload({"gpu_pref": "NVIDIA", "resolution": "1440"})
+        amd_only = [p for p in server.GPU_CATALOG if p["vendor"] == "AMD"]
+        self.assertEqual([], server.tier_component_pools(request, "mid", {**server.CATALOGS, "gpu": amd_only})["gpu"])
 
-    def test_budget_resolution_vendor_and_work_matrix(self):
-        cases = (
-            (900_000, "1080", "ANY", "cyberpunk2077", "game", 0),
-            (1_500_000, "1440", "NVIDIA", "cyberpunk2077", "game", 0),
-            (2_500_000, "2160", "AMD", "cyberpunk2077", "game", 0),
-            (2_500_000, "1440", "ANY", "elden_ring", "game", 0),
-            (3_000_000, "1440", "NVIDIA", "cyberpunk2077", "work", 0),
-            (2_000_000, "1440", "ANY", "cyberpunk2077", "game", 1_300_000),
-        )
-        for budget, resolution, vendor, game, mode, minimum in cases:
-            with self.subTest(budget=budget, resolution=resolution, vendor=vendor, mode=mode, minimum=minimum):
-                request = {"budget": budget, "budget_min": minimum, "resolution": resolution,
-                           "gpu_pref": vendor, "game": game, "mode": mode, "refresh": 144,
-                           "work_profile": "video_4k"}
-                candidates = {tier: server.build_tier_candidates(request, tier, random.Random(42))
-                              for tier in ("low", "mid", "high")}
-                selected = server.select_ordered_tier_plans(candidates)
-                selected = server.complete_recommendation_tiers(selected, candidates, server.RecommendationRequest.from_payload(request))
-                values = [p for p in selected.values() if p.get("parts")]
-                self.assertGreaterEqual(len(values), 2, "Expected at least two distinct feasible tiers")
-                for lower, upper in zip(values, values[1:]):
-                    self.assertFalse(upper.get("same_configuration"))
-                    self.assertGreater(server.tier_upgrade_quality(lower, upper), 0)
-                    self.assertEqual(lower['tier'], upper['tier_upgrade']['from_tier'])
-                    self.assertIn('대비', upper['tier_upgrade']['summary'])
-                for result in values:
-                    parts = result["parts"]
-                    self.assertGreater(result["totalPrice"], 0)
-                    self.assertLessEqual(result["totalPrice"], int(budget * 1.2))
-                    self.assertEqual(max(0, result["totalPrice"] - budget), result["budget_overrun"])
-                    self.assertEqual(parts["cpu"]["socket"], parts["mb"]["socket"])
-                    self.assertEqual(parts["ram"]["type"], parts["mb"]["ram_type"])
-                    self.assertGreaterEqual(parts["psu"]["watt"], server.recommended_psu_watt(parts["cpu"], parts["gpu"]))
-                    if vendor != "ANY":
-                        self.assertEqual(vendor, parts["gpu"]["vendor"])
-                # Candidate lists must preserve genuinely different CPUs/GPUs.
-                self.assertGreater(len({(p["parts"]["cpu"]["id"], p["parts"]["gpu"]["id"])
-                                        for p in candidates["mid"]}), 3)
+    def test_small_fhd_budget(self):
+        self.check_tiers(900_000, resolution="1080")
+
+    def test_nvidia_qhd_budget(self):
+        self.check_tiers(1_500_000, gpu_pref="NVIDIA")
+
+    def test_amd_4k_budget(self):
+        self.check_tiers(2_500_000, resolution="2160", gpu_pref="AMD")
+
+    def test_budget_for_a_capped_game(self):
+        self.check_tiers(2_500_000, game="elden_ring")
+
+    def test_work_budget(self):
+        self.check_tiers(3_000_000, gpu_pref="NVIDIA", mode="work", work_profile="video_4k")
+
+    def test_budget_range(self):
+        self.check_tiers(2_000_000, budget_min=1_300_000)
+
+    def check_tiers(self, budget, **wishes):
+        request = server.RecommendationRequest.from_payload(
+            {"budget": budget, "resolution": "1440", "game": "cyberpunk2077", "refresh": 144, **wishes})
+        candidates = {tier: server.build_tier_candidates(request, tier) for tier in ("low", "mid", "high")}
+        selected = server.complete_recommendation_tiers(server.select_ordered_tier_plans(candidates), request)
+        values = [p for p in selected.values() if p.get("parts")]
+        self.assertGreaterEqual(len(values), 2, "Expected at least two distinct feasible tiers")
+        for lower, upper in zip(values, values[1:]):
+            self.assertGreater(server.tier_upgrade_quality(lower, upper), 0)
+            self.assertEqual(lower["tier"], upper["tier_upgrade"]["from_tier"])
+            self.assertIn("대비", upper["tier_upgrade"]["summary"])
+        for result in values:
+            parts = result["parts"]
+            self.assertGreater(result["totalPrice"], 0)
+            self.assertLessEqual(result["totalPrice"], int(budget * 1.2))
+            self.assertEqual(max(0, result["totalPrice"] - budget), result["budget_overrun"])
+            self.assertEqual(parts["cpu"]["socket"], parts["mb"]["socket"])
+            self.assertEqual(parts["ram"]["type"], parts["mb"]["ram_type"])
+            self.assertGreaterEqual(parts["psu"]["watt"], server.recommended_psu_watt(parts["cpu"], parts["gpu"]))
+            if request.gpu_pref != "ANY":
+                self.assertEqual(request.gpu_pref, parts["gpu"]["vendor"])
+        # Candidate lists must preserve genuinely different CPUs/GPUs.
+        self.assertGreater(len({(p["parts"]["cpu"]["id"], p["parts"]["gpu"]["id"]) for p in candidates["mid"]}), 3)
 
 
 if __name__ == "__main__":

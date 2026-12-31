@@ -1,26 +1,90 @@
 import React, { useEffect } from "react";
+import { RESOLUTIONS } from "../domain/options.js";
 import { useApp } from "../state/context.jsx";
-import GamePicker from "./GamePicker.jsx";
 import { FpsChart, WorkChart } from "./Charts.jsx";
-import { WorkSelect } from "./WorkSelect.jsx";
 import { SegmentedControl } from "./Controls.jsx";
+import GamePicker from "./GamePicker.jsx";
+import { WorkSelect } from "./WorkSelect.jsx";
+import "./performance.css";
+
 const PURPOSES = [
   { value: "game", label: "게임", id: "csModeGame" },
   { value: "work", label: "작업", id: "csModeWork" },
 ];
+
+const NeedsParts = () => (
+  <div className="no-spec">
+    <div className="no-spec-text">CPU, GPU, RAM을 선택해주세요</div>
+  </div>
+);
+
+function ResolutionChoice() {
+  const { state, store } = useApp(["csRes"]);
+  return (
+    <div className="res-row" id="csResRow">
+      {RESOLUTIONS.map(({ value, label, hint }) => (
+        <button
+          type="button"
+          className={`res-chip${state.csRes === value ? " selected" : ""}`}
+          key={value}
+          data-res={value}
+          aria-pressed={state.csRes === value}
+          onClick={() => store.update({ csRes: value })}
+        >
+          {value === "2160" ? label : `${label} ${hint}`}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function GameEstimate() {
+  const { state, store } = useApp(["csGame", "csRes", "fps", "games"]);
+  const { data, error, loading } = state.fps;
+  if (loading)
+    return (
+      <div className="fps-empty is-loading" role="status">
+        <span className="spinner" /> 선택 구성의 벤치마크를 확인하고 있습니다.
+      </div>
+    );
+  if (!data)
+    return (
+      <div className="fps-empty" role="status">
+        {error || "FPS 정보를 불러오지 못했습니다."}
+        <button
+          type="button"
+          className="mini-btn ghost"
+          id="retryFpsBtn"
+          onClick={() => store.estimateFps(true)}
+        >
+          FPS 다시 확인
+        </button>
+      </div>
+    );
+  const game = state.games.find(({ id }) => id === state.csGame);
+  return (
+    <FpsChart
+      fps={data}
+      game={game?.label || state.csGame}
+      resolution={state.csRes}
+    />
+  );
+}
+
+/** What the selected parts achieve in a game or at work. */
 export default function Performance() {
   const { state, store } = useApp([
-      "selected",
-      "csGame",
-      "csRes",
-      "refresh",
-      "csMode",
-      "fps",
-      "games",
-      "workProfiles",
-      "csWork",
-    ]),
-    { gpu, cpu, ram } = state.selected;
+    "selected",
+    "csGame",
+    "csRes",
+    "refresh",
+    "csMode",
+    "fps",
+    "workProfiles",
+    "csWork",
+  ]);
+  const { gpu, cpu, ram } = state.selected;
+  const ready = gpu && cpu && ram;
   useEffect(() => {
     void store.estimateFps();
     return () => store.cancelFps();
@@ -34,7 +98,6 @@ export default function Performance() {
     state.refresh,
     state.csMode,
   ]);
-  const ready = gpu && cpu && ram;
   return (
     <section className="pc-performance ui-panel">
       <h3>예상 성능</h3>
@@ -49,68 +112,14 @@ export default function Performance() {
         {state.csMode === "game" ? (
           <div id="csPanelGame">
             <div className="sec-title">해상도</div>
-            <div className="res-row" id="csResRow">
-              {[
-                ["1080", "FHD 1080p"],
-                ["1440", "QHD 1440p"],
-                ["2160", "4K"],
-              ].map(([res, label]) => (
-                <button
-                  type="button"
-                  className={
-                    "res-chip" + (state.csRes === res ? " selected" : "")
-                  }
-                  key={res}
-                  data-res={res}
-                  aria-pressed={state.csRes === res}
-                  onClick={() => store.update({ csRes: res })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <ResolutionChoice />
             <div className="sec-title">게임 선택</div>
             <GamePicker manual />
             <div className="sec-title" style={{ marginTop: 15 }}>
-              예상 FPS{" "}
-              <span style={{ textTransform: "none", letterSpacing: 0 }}>
-                (저옵 / 중옵 / 풀옵)
-              </span>
+              예상 FPS (저옵 / 중옵 / 풀옵)
             </div>
             <div id="csGameChart" aria-busy={state.fps.loading}>
-              {!ready ? (
-                <div className="no-spec">
-                  <div className="no-spec-text">
-                    CPU, GPU, RAM을 선택해주세요
-                  </div>
-                </div>
-              ) : state.fps.loading ? (
-                <div className="fps-empty is-loading" role="status">
-                  <span className="spinner" /> 선택 구성의 벤치마크를 확인하고
-                  있습니다.
-                </div>
-              ) : state.fps.data ? (
-                <FpsChart
-                  fps={state.fps.data}
-                  game={
-                    state.games.find((g) => g.id === state.csGame)?.label ||
-                    state.csGame
-                  }
-                  resolution={state.csRes}
-                />
-              ) : (
-                <div className="fps-empty" role="status">
-                  {state.fps.error || "FPS 정보를 불러오지 못했습니다."}
-                  <button
-                    type="button"
-                    className="mini-btn ghost"
-                    id="retryFpsBtn"
-                    onClick={() => store.estimateFps(true)}
-                  >
-                    FPS 다시 확인
-                  </button>
-                </div>
-              )}
+              {ready ? <GameEstimate /> : <NeedsParts />}
             </div>
           </div>
         ) : (
@@ -128,11 +137,7 @@ export default function Performance() {
                   parts={state.selected}
                 />
               ) : (
-                <div className="no-spec">
-                  <div className="no-spec-text">
-                    CPU, GPU, RAM을 선택해주세요
-                  </div>
-                </div>
+                <NeedsParts />
               )}
             </div>
           </div>

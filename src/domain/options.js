@@ -4,10 +4,44 @@ export const GAME_CATEGORIES = [
   { id: "fps", label: "FPS / 경쟁" },
   { id: "openworld", label: "오픈월드" },
   { id: "aaa", label: "AAA 게임" },
+  { id: "subculture", label: "서브컬쳐" },
   { id: "game", label: "일반 게임" },
 ];
 
 export const GAME_OPTIONS = gameOptions;
+
+export const RESOLUTIONS = [
+  { value: "1080", label: "FHD", hint: "1080p" },
+  { value: "1440", label: "QHD", hint: "1440p" },
+  { value: "2160", label: "4K", hint: "2160p" },
+];
+
+export const GRAPHICS_OPTIONS = [
+  { key: "low", label: "저옵" },
+  { key: "medium", label: "중옵" },
+  { key: "high", label: "풀옵" },
+];
+
+/** The makers of graphics cards to choose from, the best known first, with the names they go by. */
+export const GPU_MAKERS = [
+  { value: "msi", label: "MSI", names: ["msi"] },
+  { value: "gigabyte", label: "Gigabyte", names: ["gigabyte", "기가바이트"] },
+  { value: "palit", label: "Palit", names: ["palit", "팰릿"] },
+  { value: "colorful", label: "Colorful", names: ["colorful", "컬러풀"] },
+  { value: "asus", label: "ASUS", names: ["asus", "아수스"] },
+  { value: "zotac", label: "ZOTAC", names: ["zotac", "조텍"] },
+  { value: "galax", label: "GALAX", names: ["galax", "갤럭시"] },
+  { value: "emtek", label: "Emtek", names: ["emtek", "이엠텍"] },
+  { value: "sapphire", label: "SAPPHIRE", names: ["sapphire", "사파이어"] },
+  {
+    value: "powercolor",
+    label: "PowerColor",
+    names: ["powercolor", "파워컬러"],
+  },
+  { value: "xfx", label: "XFX", names: ["xfx"] },
+  { value: "asrock", label: "ASRock", names: ["asrock", "애즈락"] },
+  { value: "inno3d", label: "INNO3D", names: ["inno3d", "이노3d"] },
+];
 
 export const WORK_PROFILES = {
   video_1080p: {

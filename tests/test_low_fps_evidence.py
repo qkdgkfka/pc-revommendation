@@ -1,13 +1,14 @@
 import unittest
 from unittest.mock import patch
 
-import game_benchmarks as benchmarks
 from test_empirical_fps import observation
+
+from pcbuilder.performance import game_benchmarks as benchmarks, measurements
+from pcbuilder.performance.value import value_metrics
 
 
 class LowFpsEvidenceTests(unittest.TestCase):
     def test_missing_low_is_not_zero_performance_in_recommendation_metrics(self):
-        from pcbuilder.plan_value import value_metrics
         metrics = value_metrics(180, 1000000, 144, None, 100)
         self.assertIsNone(metrics['low1_target_coverage'])
         self.assertIn('1% Low 자료 없음', metrics['capacity_label'])
@@ -19,7 +20,7 @@ class LowFpsEvidenceTests(unittest.TestCase):
                     for key, perf in [('small', 50), ('medium', 100), ('large', 200)]],
             'cpu': [dict(id='fast', perf=100), dict(id='slow', perf=50)],
         }
-        self.addCleanup(benchmarks.clear_caches)
+        self.addCleanup(measurements.clear_caches)
 
     def estimate(self, rows, preset='high', gpu='small', cpu='fast'):
         with patch.object(benchmarks, 'load_measurements', return_value=tuple(rows)):

@@ -1,6 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
 import copy
-import random
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -8,10 +7,11 @@ import time
 import unittest
 from unittest.mock import patch
 
-from pcbuilder import recommendation, runtime
-from pcbuilder import database
-import product_import
-from server_catalogs import CATALOGS
+from pcbuilder import runtime
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.prices import database
+from pcbuilder.products import product_import
+from pcbuilder.recommendation import candidates, service
 
 
 class CandidateSearchPerformanceTests(unittest.TestCase):
@@ -26,9 +26,8 @@ class CandidateSearchPerformanceTests(unittest.TestCase):
                                dict(row, id=kind + '-a', price=100000)]
         with patch.object(database, 'db_lookup_price', return_value=None), \
              patch.object(database, 'db_lookup_price_info', return_value=None), \
-             patch.object(recommendation, 'gaming_objective', wraps=recommendation.gaming_objective) as score:
-            plans = recommendation.build_tier_candidates(
-                {'budget_mode': 'unlimited'}, 'low', random.Random(1), inventory=inventory)
+             patch.object(candidates, 'gaming_objective', wraps=candidates.gaming_objective) as score:
+            plans = candidates.build_tier_candidates({'budget_mode': 'unlimited'}, 'low', inventory=inventory)
         self.assertEqual(1, len(plans))
         self.assertEqual('mb-a', plans[0]['parts']['mb']['id'])
         self.assertEqual('psu-a', plans[0]['parts']['psu']['id'])
@@ -56,17 +55,17 @@ class RecommendationPerformanceTests(unittest.TestCase):
             started.set()
             self.assertTrue(release.wait(2))
             return self.inventory()
-        with patch.object(recommendation, 'verified_recommendation_inventory', side_effect=inventory) as fetch, \
+        with patch.object(service, 'verified_recommendation_inventory', side_effect=inventory) as fetch, \
              ThreadPoolExecutor(max_workers=2) as pool:
-            first = pool.submit(recommendation.recommend, {'budget': 2000000})
+            first = pool.submit(service.recommend, {'budget': 2000000})
             self.assertTrue(started.wait(1))
-            second = pool.submit(recommendation.recommend, {'budget': 2000000})
+            second = pool.submit(service.recommend, {'budget': 2000000})
             time.sleep(.02)
             release.set()
             response = first.result(timeout=1)
             second.result(timeout=1)
             response['warning'] = 'changed caller copy'
-            cached = recommendation.recommend({'budget': 2000000})
+            cached = service.recommend({'budget': 2000000})
         self.assertNotEqual('changed caller copy', cached['warning'])
         self.assertTrue(cached['engine']['cached'])
         self.assertEqual(1, fetch.call_count)
@@ -75,11 +74,11 @@ class RecommendationPerformanceTests(unittest.TestCase):
         imported = Path(self.folder.name) / 'imported.json'
         imported.write_text('{}', encoding='utf-8')
         with patch.object(product_import, 'IMPORT_PATH', imported), \
-             patch.object(recommendation, 'verified_recommendation_inventory', side_effect=self.inventory) as fetch:
-            recommendation.recommend({'budget': 2100000})
-            recommendation.recommend({'budget': 2100000})
+             patch.object(service, 'verified_recommendation_inventory', side_effect=self.inventory) as fetch:
+            service.recommend({'budget': 2100000})
+            service.recommend({'budget': 2100000})
             imported.write_text('{"revision": 2}', encoding='utf-8')
-            recommendation.recommend({'budget': 2100000})
+            service.recommend({'budget': 2100000})
         self.assertEqual(2, fetch.call_count)
 
     def test_revision_change_during_compute_is_not_cached_as_new_revision(self):
@@ -92,10 +91,10 @@ class RecommendationPerformanceTests(unittest.TestCase):
                 imported.write_text('{"revision": 2}', encoding='utf-8')
             return self.inventory()
         with patch.object(product_import, 'IMPORT_PATH', imported), \
-             patch.object(recommendation, 'verified_recommendation_inventory', side_effect=inventory):
-            recommendation.recommend({'budget': 2300000})
-            recommendation.recommend({'budget': 2300000})
-            recommendation.recommend({'budget': 2300000})
+             patch.object(service, 'verified_recommendation_inventory', side_effect=inventory):
+            service.recommend({'budget': 2300000})
+            service.recommend({'budget': 2300000})
+            service.recommend({'budget': 2300000})
         self.assertEqual(2, len(calls))
 
 

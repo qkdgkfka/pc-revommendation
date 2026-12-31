@@ -156,7 +156,7 @@
   background: var(--pc-blue);
 }
 .fpr-legend span:last-child i {
-  background: #85acd9;
+  background: #6ea2d5;
 }
 .fpr-table {
   width: 100%;
@@ -207,7 +207,7 @@
   border-radius: inherit;
 }
 .fpr-bar-low > span {
-  background: #85acd9;
+  background: #6ea2d5;
 }
 .fpr-notice {
   margin: 12px 0 0;
@@ -239,7 +239,6 @@
   border-radius: 3px;
 }
 .fpr-evidence summary:focus-visible {
-  outline: 3px solid var(--pc-focus);
   outline-offset: 4px;
 }
 .fpr-evidence-options {
@@ -258,11 +257,10 @@
   margin: 0 0 8px;
   font-size: var(--pc-text-sm);
 }
-.fpr-evidence-option p,
-.fpr-evidence-option ul {
+.fpr-evidence-option :is(p, ul) {
   margin: 6px 0;
-  font-size: var(--pc-text-xs);
   color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
   line-height: 1.8;
 }
 .fpr-evidence-option ul {
@@ -270,14 +268,6 @@
 }
 .fpr-evidence-option .fpr-evidence-method {
   color: var(--pc-ink);
-}
-.fpr-evidence-option a {
-  display: inline-block;
-  margin: 5px 0;
-  color: var(--pc-blue);
-  font-size: var(--pc-text-xs);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .fpr-sr-only {
   position: absolute;
@@ -336,12 +326,6 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
-.fpr-mode-buttons button:focus-visible,
-.fpr-option-buttons button:focus-visible,
-.fpr-unavailable summary:focus-visible {
-  outline: 3px solid var(--pc-focus);
-  outline-offset: 3px;
-}
 .fpr-mode-panel {
   padding: 16px;
   border: 1px solid var(--pc-blue-line);
@@ -385,18 +369,6 @@
   color: var(--pc-ink);
   font-weight: 600;
   line-height: 1.7;
-}
-.fpr-source-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 10px;
-}
-.fpr-source-links a {
-  color: var(--pc-blue);
-  font-size: var(--pc-text-xs);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .fpr-unavailable {
   margin-top: 14px;
@@ -467,9 +439,6 @@
   .fpr-summary-item > span:first-child {
     font-size: var(--pc-text-xs);
   }
-  .fpr-summary-item p {
-    font-size: var(--pc-text-xs);
-  }
   .fpr-value-large {
     font-size: 27px;
   }
@@ -486,9 +455,6 @@
   .fpr-table .fpr-value {
     font-size: 15px;
   }
-  .fpr-table .fpr-value small {
-    font-size: var(--pc-text-xs);
-  }
   .fpr-mode-panel {
     padding: 14px 12px;
   }
@@ -497,6 +463,7 @@
     gap: 14px 10px;
   }
   .fpr-bottleneck-values {
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
   .fpr-limit {
@@ -530,8 +497,6 @@
   border-radius: 50%;
 }
 .fpr-help-button:focus-visible {
-  outline: 3px solid var(--pc-focus);
-  outline-offset: 3px;
   border-radius: 3px;
 }
 .fpr-help-content {
@@ -548,10 +513,4 @@
 }
 .fpr-help-content p:last-child {
   margin-bottom: 0;
-}
-
-@media (max-width: 600px) {
-  .fpr-bottleneck-values {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

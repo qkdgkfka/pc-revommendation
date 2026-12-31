@@ -3,7 +3,7 @@ import math
 import unittest
 from unittest.mock import patch
 
-from bottleneck_estimation import estimate_bottleneck, frame_time_balance
+from pcbuilder.performance.bottleneck_estimation import estimate_bottleneck, frame_time_balance
 
 
 def observation(cpu, gpu, average, **changes):
@@ -92,15 +92,15 @@ class BottleneckEstimationTests(unittest.TestCase):
         self.assertEqual({'cpu_fps_ceiling': 120, 'gpu_fps_ceiling': 120}, self.evidence['bottleneck'])
 
     def test_upscaling_does_not_treat_a_capacity_gap_as_cpu_busy_time(self):
-        from rendering_calibration import upscale_prediction
-        with patch('rendering_calibration.selected_pairs', return_value=[{'native_fps': 50, 'upscale_fps': 100}]):
+        from pcbuilder.performance.rendering_calibration import upscale_prediction
+        with patch('pcbuilder.performance.rendering_calibration.selected_pairs', return_value=[{'native_fps': 50, 'upscale_fps': 100}]):
             prediction, _ = upscale_prediction(50, {}, 'fixture', '1080', 'DLSS',
                                                {'cpu_fps_ceiling': 60, 'cpu_penalty_pct': 70})
         self.assertEqual(60, prediction)
 
     def test_upscaling_uses_observed_gpu_upgrade_limit_conservatively(self):
-        from rendering_calibration import upscale_prediction
-        with patch('rendering_calibration.selected_pairs', return_value=[{'native_fps': 50, 'upscale_fps': 100}]):
+        from pcbuilder.performance.rendering_calibration import upscale_prediction
+        with patch('pcbuilder.performance.rendering_calibration.selected_pairs', return_value=[{'native_fps': 50, 'upscale_fps': 100}]):
             prediction, _ = upscale_prediction(50, {}, 'fixture', '1080', 'DLSS',
                                                {'method': 'matched_hardware_comparison', 'gpu_reference_fps': 65})
         self.assertEqual(65, prediction)

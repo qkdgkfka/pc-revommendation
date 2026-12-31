@@ -4,12 +4,13 @@ import unittest
 from unittest.mock import patch
 
 from scripts import precompute_game_predictions
+
 import services as server
 
 
 class RequestPersistenceTests(unittest.TestCase):
     def test_fps_http_response_does_not_write_prediction_database(self):
-        with patch('game_database.save_predictions') as save:
+        with patch('pcbuilder.performance.game_database.save_predictions') as save:
             response = server.fps_estimate_response({
                 'gpu': 'gpu_rtx5070', 'cpu': 'cpu_r5_7600', 'ram': 'ram_32_ddr5',
                 'game': 'cyberpunk2077', 'resolution': '1440',
@@ -33,11 +34,12 @@ class RequestPersistenceTests(unittest.TestCase):
 
     def test_missing_rendering_evidence_never_invents_fg_or_upscale(self):
         empty = {'fg_calibration': [], 'upscale_calibration': [], 'fsr_support': {}}
-        with patch('graphics_estimates.calibration_data', return_value=empty), \
-             patch('rendering_calibration.calibration_data', return_value=empty), \
-             patch('graphics_estimates.graphics_measurements', return_value=()), \
-             patch('ray_tracing_estimates.rt_data', return_value={}), \
-             patch('graphics_estimates.feature_support', return_value={'cyberpunk2077': {'dlss': True, 'fg': True, 'mfg': True}}):
+        with patch('pcbuilder.performance.graphics_estimates.calibration_data', return_value=empty), \
+             patch('pcbuilder.performance.rendering_calibration.calibration_data', return_value=empty), \
+             patch('pcbuilder.performance.graphics_estimates.graphics_measurements', return_value=()), \
+             patch('pcbuilder.performance.rendering_model.load_model', return_value=None), \
+             patch('pcbuilder.performance.ray_tracing_estimates.rt_data', return_value={}), \
+             patch('pcbuilder.performance.graphics_estimates.feature_support', return_value={'cyberpunk2077': {'dlss': True, 'fg': True, 'mfg': True}}):
             response = server.fps_estimate_response({
                 'gpu': 'gpu_rtx5070', 'cpu': 'cpu_r5_7600', 'ram': 'ram_32_ddr5',
                 'game': 'cyberpunk2077', 'resolution': '1440',

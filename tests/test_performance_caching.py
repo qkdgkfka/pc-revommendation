@@ -5,14 +5,15 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
-from threading import Event, Lock
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
 
-from pcbuilder.cache import BoundedDict, MemoryCache, SingleFlight
-from pcbuilder import database, runtime
-from pcbuilder.revisions import freshness_ttl
+from pcbuilder import runtime
+from pcbuilder.common.cache import BoundedDict, MemoryCache, SingleFlight
+from pcbuilder.prices import database
+from pcbuilder.shops.price_age import freshness_ttl
 
 
 class BoundedDictTests(unittest.TestCase):
@@ -120,7 +121,7 @@ class CachePerformanceTests(unittest.TestCase):
 
     def test_freshness_expiry_uses_timestamp_boundary(self):
         observed = datetime.fromtimestamp(1000, timezone.utc).isoformat()
-        with patch('pcbuilder.revisions.time.time', return_value=1000 + 24 * 3600 - 2):
+        with patch('pcbuilder.shops.price_age.time.time', return_value=1000 + 24 * 3600 - 2):
             ttl = freshness_ttl({'parts': [{'price_checked_at': observed}]}, maximum=300)
         self.assertGreater(ttl, 1.9)
         self.assertLess(ttl, 2)

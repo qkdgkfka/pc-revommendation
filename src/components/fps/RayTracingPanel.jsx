@@ -1,6 +1,5 @@
 import React, { useId, useState } from "react";
 import FpsValue from "./FpsValue.jsx";
-import { safeExternalUrl } from "../../domain/urls.js";
 
 export default function RayTracingPanel({ fps }) {
   const [enabled, setEnabled] = useState(false);
@@ -9,7 +8,6 @@ export default function RayTracingPanel({ fps }) {
     (mode) => mode.id === "rt" || mode.id === "rt_unavailable",
   );
   if (!row?.game_supported) return null;
-  const source = safeExternalUrl(row.source_url);
   return (
     <section className="fpr-extra-section fpr-rt" aria-labelledby={id}>
       <div className="fpr-options-heading">
@@ -44,7 +42,7 @@ export default function RayTracingPanel({ fps }) {
           </div>
           <div className="fpr-mode-panel" aria-live="polite">
             <div className="fpr-mode-heading">
-              <h4>{enabled ? "RT 켬" : "RT 끔"} · 원문 그래픽 설정</h4>
+              <h4>{enabled ? "RT 켬" : "RT 끔"} · 테스트 그래픽 설정</h4>
               <span>
                 {row.method === "mode_measurement"
                   ? "실측 참고"
@@ -65,7 +63,7 @@ export default function RayTracingPanel({ fps }) {
             </div>
             <p className="fpr-footnote">
               위 옵션 표와 별도로, 같은 테스트의 RT 전후를 비교해요. RT의 세부
-              강도는 원문에 적혀 있지 않아요.
+              강도는 확인되지 않았어요.
             </p>
             <details className="fpr-unavailable">
               <summary>RT 비교 기준 보기</summary>
@@ -73,15 +71,8 @@ export default function RayTracingPanel({ fps }) {
                 {row.preset_label} · {row.reference_resolution}p ·
                 DLSS/FSR·프레임 생성 OFF
               </p>
-              <p>{row.reference_gpu} · Ryzen 7 9800X3D 기준 자료</p>
+              <p>{row.reference_gpu} · Ryzen 7 9800X3D 기준</p>
               {row.calibration_basis ? <p>{row.calibration_basis}</p> : null}
-              {source ? (
-                <div className="fpr-source-links">
-                  <a href={source} target="_blank" rel="noopener noreferrer">
-                    RT 측정 출처 ↗
-                  </a>
-                </div>
-              ) : null}
             </details>
           </div>
         </>

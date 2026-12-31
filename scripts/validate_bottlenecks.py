@@ -18,18 +18,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    import game_benchmarks
-    import game_database
-    from pcbuilder import fps
-    from server_catalogs import CATALOGS, GAME_FPS_PROFILES
+    from pcbuilder.performance import fps, game_benchmarks, game_database, measurements
+    from pcbuilder.catalogs.game_catalog import GAME_FPS_PROFILES
+    from pcbuilder.catalogs.part_catalog import CATALOGS
 
     fixture = json.loads((ROOT / 'tests/fixtures/bottleneck_review_cases.json').read_text(encoding='utf-8'))
     indexes = {kind: {row['id']: row for row in rows} for kind, rows in CATALOGS.items()}
     report = {'source': fixture['source_url'], 'validation_kind': 'published_comparison_recovery',
-              'snapshot_sha256': hashlib.sha256(game_benchmarks.SNAPSHOT_PATH.read_bytes()).hexdigest(),
+              'snapshot_sha256': hashlib.sha256(game_database.SNAPSHOT_PATH.read_bytes()).hexdigest(),
               'cases': []}
     with patch.object(game_database, 'load_snapshot', return_value=None):
-        game_benchmarks.clear_caches()
+        measurements.clear_caches()
         for case in fixture['cases']:
             inputs = (indexes['gpu'][fixture['gpu']], indexes['cpu'][case['cpu']], {'gb': 32},
                       fixture['game'], case['resolution'], 144, 'mid', ['rpg'])
@@ -56,7 +55,7 @@ def main():
                 limiting_component='balanced' if max(cpu_loss, gpu_loss) < 10
                 else 'cpu' if cpu_loss >= gpu_loss else 'gpu')
             report['cases'].append(entry)
-        observations = game_benchmarks.load_measurements()
+        observations = measurements.load_measurements()
         report['controlled_review_rows'] = sum(row['source_url'] == fixture['source_url'] for row in observations)
     report['passed'] = len(report['cases'])
     if args.output:

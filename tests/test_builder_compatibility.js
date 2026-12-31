@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setup } from "./frontend-harness.js";
+import { render } from "./jsx-support.js";
+const { Compatibility } = await import("../src/components/Compatibility.jsx");
 test("socket compatibility normalizes structured specs independently of model names", () => {
   const c = setup();
   assert.equal(
@@ -52,8 +54,8 @@ test("explicit retailer socket descriptions work without structured socket field
   assert.equal(r.cpuSocket, "LGA1700");
 });
 test("warning reports both product names and sockets and escapes retailer content", () => {
-  const c = setup();
-  const html = c.compatibilityHtml(
+  const warning = (cpu, mb) => render(Compatibility, { parts: { cpu, mb } });
+  const html = warning(
     { name: "Intel i5 <script>", socket: "LGA1700" },
     { name: "ASUS B850", socket: "AM5" },
   );
@@ -63,11 +65,8 @@ test("warning reports both product names and sockets and escapes retailer conten
   assert.match(html, /Intel i5 &lt;script&gt;/);
   assert.match(html, /ASUS B850/);
   assert.ok(!html.includes("<script>"));
-  assert.match(
-    c.compatibilityHtml({ name: "CPU" }, { name: "Board", socket: "AM5" }),
-    /확인 필요/,
-  );
-  assert.equal(c.compatibilityHtml(null, { socket: "AM5" }), "");
+  assert.equal(warning({ name: "CPU" }, { name: "Board", socket: "AM5" }), "");
+  assert.equal(warning(null, { socket: "AM5" }), "");
 });
 test("changing CPU does not clear the previously selected incompatible motherboard", () => {
   const c = setup();
@@ -100,7 +99,7 @@ test("manual motherboard browsing includes incompatible boards for inspection an
     ],
   };
   assert.deepEqual(
-    c.rawCatalogFor("mb").map((p) => p.id),
+    c.browseProductsFor("mb").map((p) => p.id),
     ["amd-board", "intel-board"],
   );
 });

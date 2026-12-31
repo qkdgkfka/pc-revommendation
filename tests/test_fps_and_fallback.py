@@ -1,12 +1,10 @@
-from backend_patch import patch_backend
 from rendering_fixture import install_rendering_fixture
-import copy
 import math
-import random
 import unittest
 from unittest.mock import patch
 
-import game_benchmarks as benchmarks
+from backend_patch import patch_backend
+from pcbuilder.performance.measurements import load_measurements
 import services as server
 
 
@@ -45,7 +43,7 @@ class GameFpsCoverageTests(unittest.TestCase):
                         self.assertTrue(fps["graphics_modes"])
 
     def test_measurement_is_not_modified_for_exact_reference_conditions(self):
-        row = next(r for r in benchmarks.load_measurements() if r["game"] == "black_myth_wukong" and r["resolution"] == "1440" and r["gpu_id"] == "gpu_rtx5070")
+        row = next(r for r in load_measurements() if r["game"] == "black_myth_wukong" and r["resolution"] == "1440" and r["gpu_id"] == "gpu_rtx5070")
         fps = server.estimate_fps_bundle(part("gpu",row["gpu_id"]), part("cpu",row["cpu_id"]), {"gb":32}, row["game"], row["resolution"], 144, ["rpg"])
         self.assertEqual(row["avg_fps"], fps["fps_by_option"][row["preset"]])
         self.assertEqual("measured_benchmark", fps["option_evidence"][row["preset"]]["method"])
@@ -118,6 +116,16 @@ class VerifiedInventoryRecommendationTests(unittest.TestCase):
                 payload=server.recommend({"budget":300000,"game":"valorant","gpu_pref":vendor})
                 self.assertFalse(any(row.get("parts") for row in payload["results"].values()))
                 self.assertTrue(payload["warning"])
+
+    def test_an_empty_result_names_the_wish_that_rules_out_every_build(self):
+        # The reference cards of this inventory name no maker, so no maker has one.
+        for wish, words in [({"gpu_brands":["galax"],"gpu_pref":"amd"},"고른 제조사의 AMD 그래픽카드"),
+                            ({"gpu_brands":["msi"]},"고른 제조사의 그래픽카드"), ({"budget":300000},"예산")]:
+            with self.subTest(wish=wish):
+                payload=server.recommend({"budget":2000000,"game":"apex",**wish})
+                self.assertFalse(any(row.get("parts") for row in payload["results"].values()))
+                self.assertIn(words, payload["warning"])
+                self.assertEqual({payload["warning"]}, {row["note"] for row in payload["results"].values()})
 
     def test_verified_prices_are_not_replaced_after_selection(self):
         with patch_backend(server,"resolve_recommendation_price_cache") as refresh:

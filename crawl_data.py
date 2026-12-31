@@ -1,994 +1,431 @@
-# crawl_data.py – 실제 벤치마크 데이터 크롤러
-# Changes: TechPowerUp/Tom's Hardware site-specific parsers, GPU name normalization,
-#          structured URL templates, manual CSV import support
+"""Fill the price database with prices of Danawa and with benchmarks from web pages or a CSV file.
+
+    python3 crawl_data.py crawl-prices --limit 10
+    python3 crawl_data.py import-csv measurements.csv
+    python3 crawl_data.py crawl
+
+The live search of the server matches names more strictly (`pcbuilder/shops/quote_rules.py`).
+"""
 from __future__ import annotations
 
-import csv
-import re
+import argparse
 from contextlib import closing
-from retailer_parsing import (
-    append_danawa_query_suffix, category_from_danawa_block as shared_category_from_danawa_block,
-    danawa_category_label_matches, danawa_gpu_name_rejected, danawa_regex_products,
-    danawa_soup_products, danawa_url_category_id,
-    first_anchor_from_block as shared_first_anchor_from_block,
-)
-from product_parsing import (
-    PRODUCT_VARIANT_TOKENS, model_tokens_from_text, normalize_whitespace as clean_text,
-    parse_price_value, remove_product_marketing_terms, strip_html_tags,
-)
-import time
-import sqlite3
-from dataclasses import dataclass, field
+import csv
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-from urllib.parse import quote_plus, urljoin
+import re
+import sqlite3
+import time
+from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from urllib.parse import urljoin
 
-from downloads import download_source
+from pcbuilder.common.downloads import download_source
+from pcbuilder.common.markup import read_all
+from pcbuilder.paths import DATA_DIR
+from pcbuilder.prices.database import create_tables, upsert_component
+from pcbuilder.products.product_metadata import part_kind
+from pcbuilder.products.product_parsing import (
+    model_tokens_from_text,
+    normalize_whitespace as clean_text,
+    parse_price_value,
+    PRODUCT_VARIANT_TOKENS,
+    remove_product_marketing_terms,
+    strip_html_tags,
+)
+from pcbuilder.shops.quote_rules import DANAWA_CATEGORY_IDS, danawa_search_url, REJECTED_WORDS
+from pcbuilder.shops.retailer_parsing import (
+    append_danawa_query_suffix,
+    danawa_category_label_matches,
+    danawa_gpu_name_rejected,
+    danawa_regex_products,
+    danawa_soup_products,
+    danawa_url_category_id,
+)
 
 try:
-    from bs4 import BeautifulSoup, Tag
-except Exception:  # pragma: no cover - BeautifulSoup is optional.
+    from bs4 import BeautifulSoup
+except ImportError:  # It is optional.
     BeautifulSoup = None
-    Tag = object
 
-DB_PATH = Path("data/pc.db")
+Product = Dict[str, Any]
+
+DB_PATH = DATA_DIR / 'pc.db'
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; PCBenchBot/1.0; +contact@example.com)",
-    "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.7,en;q=0.6",
+    'User-Agent': 'Mozilla/5.0 (compatible; PCBenchBot/1.0; +contact@example.com)',
+    'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.7,en;q=0.6',
 }
 
-# ─────────────────────────────────────────────────────────────
-# GPU name normalisation table
-# ─────────────────────────────────────────────────────────────
-GPU_ALIAS: Dict[str, str] = {
-    # NVIDIA
-    "rtx 4090":              "NVIDIA RTX 4090",
-    "rtx 4080 super":        "NVIDIA RTX 4080 Super",
-    "rtx 4080":              "NVIDIA RTX 4080",
-    "rtx 4070 ti super":     "NVIDIA RTX 4070 Ti Super",
-    "rtx 4070 ti":           "NVIDIA RTX 4070 Ti",
-    "rtx 4070 super":        "NVIDIA RTX 4070 Super",
-    "rtx 4070":              "NVIDIA RTX 4070",
-    "rtx 4060 ti":           "NVIDIA RTX 4060 Ti",
-    "rtx 4060":              "NVIDIA RTX 4060",
-    "rtx 3090":              "NVIDIA RTX 3090",
-    "rtx 3080 12gb":         "NVIDIA RTX 3080 12GB",
-    "rtx 3080":              "NVIDIA RTX 3080",
-    "rtx 3070":              "NVIDIA RTX 3070",
-    "rtx 3060 ti":           "NVIDIA RTX 3060 Ti",
-    "rtx 3060":              "NVIDIA RTX 3060",
-    "gtx 1660 super":        "NVIDIA GTX 1660 Super",
-    "gtx 1660":              "NVIDIA GTX 1660",
-    # AMD
-    "rx 7900 xtx":           "AMD RX 7900 XTX",
-    "rx 7900 xt":            "AMD RX 7900 XT",
-    "rx 7900 gre":           "AMD RX 7900 GRE",
-    "rx 7800 xt":            "AMD RX 7800 XT",
-    "rx 7700 xt":            "AMD RX 7700 XT",
-    "rx 7600 xt":            "AMD RX 7600 XT",
-    "rx 7600":               "AMD RX 7600",
-    "rx 6900 xt":            "AMD RX 6900 XT",
-    "rx 6800 xt":            "AMD RX 6800 XT",
-    "rx 6800":               "AMD RX 6800",
-    "rx 6700 xt":            "AMD RX 6700 XT",
-    "rx 6600 xt":            "AMD RX 6600 XT",
-    "rx 6600":               "AMD RX 6600",
-    "rx 6500 xt":            "AMD RX 6500 XT",
+# Pages with benchmark tables: the kind of page, its address, the component and its type.
+# A page of TechPowerUp ('tpu') names its columns differently than others ('generic').
+SOURCE_URLS: List[Tuple[str, str, str, str]] = []
+
+PRICE_TARGETS = [(kind, name) for kind, names in {
+    'GPU': (
+        'NVIDIA GeForce RTX 4090', 'NVIDIA GeForce RTX 4080 Super', 'NVIDIA GeForce RTX 4070 Ti Super',
+        'NVIDIA GeForce RTX 4070 Super', 'NVIDIA GeForce RTX 4070', 'NVIDIA GeForce RTX 4060 Ti',
+        'NVIDIA GeForce RTX 4060', 'NVIDIA GeForce RTX 3080', 'NVIDIA GeForce RTX 3070', 'NVIDIA GeForce RTX 3060',
+        'AMD Radeon RX 7900 XTX', 'AMD Radeon RX 7900 XT', 'AMD Radeon RX 7900 GRE', 'AMD Radeon RX 7800 XT',
+        'AMD Radeon RX 7700 XT', 'AMD Radeon RX 7600 XT', 'AMD Radeon RX 7600', 'AMD Radeon RX 6800 XT',
+        'AMD Radeon RX 6700 XT', 'AMD Radeon RX 6600',
+    ),
+    'CPU': (
+        'AMD Ryzen 5 5600', 'AMD Ryzen 7 5700X', 'Intel Core i5-12400F', 'Intel Core i5-13600KF', 'Intel Core i9-14900K',
+        'Intel Core i7-14700K', 'Intel Core i5-14600K', 'Intel Core i5-14400', 'Intel Core i9-13900K',
+        'Intel Core i7-13700K', 'Intel Core i5-13600K', 'Intel Core i5-13400F', 'Intel Core i3-13100F',
+        'Intel Core i7-1365U', 'Intel Core i5-1335U', 'Intel Core i3-1315U', 'AMD Ryzen 9 7950X', 'AMD Ryzen 7 7800X3D',
+        'AMD Ryzen 7 7700X', 'AMD Ryzen 5 7600X', 'AMD Ryzen 7 9700X', 'AMD Ryzen 5 5600X', 'Intel Core Ultra 5 245K',
+    ),
+    'RAM': ('DDR4 16GB 3200', 'DDR4 32GB 3200', 'DDR5 32GB 6000', 'DDR5 64GB 6000'),
+    'MB': ('B550 ATX', 'B650 ATX', 'B760 ATX DDR4', 'B760 ATX DDR5', 'Z890 ATX'),
+    'STORAGE': ('NVMe SSD 1TB', 'NVMe SSD 2TB', 'NVMe SSD 4TB'),
+    'PSU': ('650W 80+ Bronze', '750W 80+ Gold', '850W 80+ Gold', '1000W 80+ Gold'),
+}.items() for name in names]
+
+# Roughly what a card costs in won. A listing far from it is an accessory or a bundle.
+PRICE_HINTS = {
+    'nvidia geforce rtx 4090': 2200000, 'nvidia geforce rtx 4080 super': 1060000,
+    'nvidia geforce rtx 4070 ti super': 800000, 'nvidia geforce rtx 4070 super': 580000,
+    'nvidia geforce rtx 4070': 500000, 'nvidia geforce rtx 4060 ti': 370000, 'nvidia geforce rtx 4060': 260000,
+    'nvidia geforce rtx 3080': 600000, 'nvidia geforce rtx 3070': 380000, 'nvidia geforce rtx 3060': 280000,
+    'amd radeon rx 7900 xtx': 1100000, 'amd radeon rx 7900 xt': 950000, 'amd radeon rx 7900 gre': 700000,
+    'amd radeon rx 7800 xt': 620000, 'amd radeon rx 7700 xt': 430000, 'amd radeon rx 7600 xt': 380000,
+    'amd radeon rx 7600': 300000, 'amd radeon rx 6800 xt': 550000, 'amd radeon rx 6700 xt': 330000,
+    'amd radeon rx 6600': 190000,
 }
 
-RESOLUTION_MAP = {
-    "1080p": "1080", "fhd": "1080", "1920x1080": "1080", "full hd": "1080",
-    "1440p": "1440", "qhd": "1440", "2560x1440": "1440",
-    "4k": "2160", "uhd": "2160", "3840x2160": "2160",
+# ---------------------------------------------------------------- names, resolutions and settings
+
+
+# The names under which benchmarks are stored.
+GPU_NAMES = (
+    'NVIDIA RTX 4090', 'NVIDIA RTX 4080 Super', 'NVIDIA RTX 4080', 'NVIDIA RTX 4070 Ti Super', 'NVIDIA RTX 4070 Ti',
+    'NVIDIA RTX 4070 Super', 'NVIDIA RTX 4070', 'NVIDIA RTX 4060 Ti', 'NVIDIA RTX 4060', 'NVIDIA RTX 3090',
+    'NVIDIA RTX 3080 12GB', 'NVIDIA RTX 3080', 'NVIDIA RTX 3070', 'NVIDIA RTX 3060 Ti', 'NVIDIA RTX 3060',
+    'NVIDIA GTX 1660 Super', 'NVIDIA GTX 1660',
+    'AMD RX 7900 XTX', 'AMD RX 7900 XT', 'AMD RX 7900 GRE', 'AMD RX 7800 XT', 'AMD RX 7700 XT', 'AMD RX 7600 XT',
+    'AMD RX 7600', 'AMD RX 6900 XT', 'AMD RX 6800 XT', 'AMD RX 6800', 'AMD RX 6700 XT', 'AMD RX 6600 XT',
+    'AMD RX 6600', 'AMD RX 6500 XT',
+)
+_GPU_NAME_BY_MODEL = {name.split(' ', 1)[1].lower(): name for name in GPU_NAMES}
+_MAKER_PREFIX = re.compile(r'^(?:nvidia\s+)?(?:geforce\s+)?(?:amd\s+)?(?:radeon\s+)?')
+_RESOLUTIONS = {
+    '1080p': '1080', 'fhd': '1080', '1920x1080': '1080', 'full hd': '1080',
+    '1440p': '1440', 'qhd': '1440', '2560x1440': '1440',
+    '4k': '2160', 'uhd': '2160', '3840x2160': '2160',
 }
-
-SETTING_MAP = {
-    "ultra": "ultra", "maximum": "ultra", "max": "ultra",
-    "high": "high",
-    "medium": "medium", "mid": "medium",
-    "low": "low", "minimum": "low", "min": "low",
-}
-
-# Source URL templates – fill in real review/benchmark URLs here
-# Each entry: (site_tag, url_template, component_name, component_type)
-# Use {game} as placeholder if the URL contains the game name
-SOURCE_URLS: List[Tuple[str, str, str, str]] = [
-    # Public GPU hierarchy table with geometric-mean raster FPS by resolution.
-    ("tomshw", "https://www.tomshardware.com/reviews/gpu-hierarchy,4388.html", "GPU Benchmark Hierarchy", "GPU"),
-
-    # TechPowerUp GPU reviews (example – add real review URLs when you need per-game rows)
-    # ("tpu", "https://www.techpowerup.com/review/nvidia-geforce-rtx-4090/4.html", "NVIDIA RTX 4090", "GPU"),
-    # ("tpu", "https://www.techpowerup.com/review/amd-radeon-rx-7900-xtx/4.html", "AMD RX 7900 XTX", "GPU"),
-]
-
-PRICE_TARGETS: List[Tuple[str, str]] = [
-    ("GPU", "NVIDIA GeForce RTX 4090"),
-    ("GPU", "NVIDIA GeForce RTX 4080 Super"),
-    ("GPU", "NVIDIA GeForce RTX 4070 Ti Super"),
-    ("GPU", "NVIDIA GeForce RTX 4070 Super"),
-    ("GPU", "NVIDIA GeForce RTX 4070"),
-    ("GPU", "NVIDIA GeForce RTX 4060 Ti"),
-    ("GPU", "NVIDIA GeForce RTX 4060"),
-    ("GPU", "NVIDIA GeForce RTX 3080"),
-    ("GPU", "NVIDIA GeForce RTX 3070"),
-    ("GPU", "NVIDIA GeForce RTX 3060"),
-    ("GPU", "AMD Radeon RX 7900 XTX"),
-    ("GPU", "AMD Radeon RX 7900 XT"),
-    ("GPU", "AMD Radeon RX 7900 GRE"),
-    ("GPU", "AMD Radeon RX 7800 XT"),
-    ("GPU", "AMD Radeon RX 7700 XT"),
-    ("GPU", "AMD Radeon RX 7600 XT"),
-    ("GPU", "AMD Radeon RX 7600"),
-    ("GPU", "AMD Radeon RX 6800 XT"),
-    ("GPU", "AMD Radeon RX 6700 XT"),
-    ("GPU", "AMD Radeon RX 6600"),
-    ("CPU", "AMD Ryzen 5 5600"),
-    ("CPU", "AMD Ryzen 7 5700X"),
-    ("CPU", "Intel Core i5-12400F"),
-    ("CPU", "Intel Core i5-13600KF"),
-    ("CPU", "Intel Core i9-14900K"),
-    ("CPU", "Intel Core i7-14700K"),
-    ("CPU", "Intel Core i5-14600K"),
-    ("CPU", "Intel Core i5-14400"),
-    ("CPU", "Intel Core i9-13900K"),
-    ("CPU", "Intel Core i7-13700K"),
-    ("CPU", "Intel Core i5-13600K"),
-    ("CPU", "Intel Core i5-13400F"),
-    ("CPU", "Intel Core i3-13100F"),
-    ("CPU", "Intel Core i7-1365U"),
-    ("CPU", "Intel Core i5-1335U"),
-    ("CPU", "Intel Core i3-1315U"),
-    ("CPU", "AMD Ryzen 9 7950X"),
-    ("CPU", "AMD Ryzen 7 7800X3D"),
-    ("CPU", "AMD Ryzen 7 7700X"),
-    ("CPU", "AMD Ryzen 5 7600X"),
-    ("CPU", "AMD Ryzen 7 9700X"),
-    ("CPU", "AMD Ryzen 5 5600X"),
-    ("CPU", "Intel Core Ultra 5 245K"),
-    ("RAM", "DDR4 16GB 3200"),
-    ("RAM", "DDR4 32GB 3200"),
-    ("RAM", "DDR5 32GB 6000"),
-    ("RAM", "DDR5 64GB 6000"),
-    ("MB", "B550 ATX"),
-    ("MB", "B650 ATX"),
-    ("MB", "B760 ATX DDR4"),
-    ("MB", "B760 ATX DDR5"),
-    ("MB", "Z890 ATX"),
-    ("STORAGE", "NVMe SSD 1TB"),
-    ("STORAGE", "NVMe SSD 2TB"),
-    ("STORAGE", "NVMe SSD 4TB"),
-    ("PSU", "650W 80+ Bronze"),
-    ("PSU", "750W 80+ Gold"),
-    ("PSU", "850W 80+ Gold"),
-    ("PSU", "1000W 80+ Gold"),
-]
-
-PRICE_HINTS: Dict[str, int] = {
-    "nvidia geforce rtx 4090": 2200000,
-    "nvidia geforce rtx 4080 super": 1060000,
-    "nvidia geforce rtx 4070 ti super": 800000,
-    "nvidia geforce rtx 4070 super": 580000,
-    "nvidia geforce rtx 4070": 500000,
-    "nvidia geforce rtx 4060 ti": 370000,
-    "nvidia geforce rtx 4060": 260000,
-    "nvidia geforce rtx 3080": 600000,
-    "nvidia geforce rtx 3070": 380000,
-    "nvidia geforce rtx 3060": 280000,
-    "amd radeon rx 7900 xtx": 1100000,
-    "amd radeon rx 7900 xt": 950000,
-    "amd radeon rx 7900 gre": 700000,
-    "amd radeon rx 7800 xt": 620000,
-    "amd radeon rx 7700 xt": 430000,
-    "amd radeon rx 7600 xt": 380000,
-    "amd radeon rx 7600": 300000,
-    "amd radeon rx 6800 xt": 550000,
-    "amd radeon rx 6700 xt": 330000,
-    "amd radeon rx 6600": 190000,
-}
-
-GPU_DANAWA_CATEGORY_IDS = {"112753"}
-STORAGE_DANAWA_CATEGORY_IDS = {"112760"}
-
-# ─────────────────────────────────────────────────────────────
-# DB initialisation
-# ─────────────────────────────────────────────────────────────
-_SCHEMA = """
-    CREATE TABLE IF NOT EXISTS components (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        type       TEXT NOT NULL,
-        name       TEXT NOT NULL UNIQUE,
-        brand      TEXT,
-        model      TEXT,
-        socket     TEXT,
-        vram       INTEGER,
-        perf_score INTEGER,
-        tdp        INTEGER,
-        msrp       INTEGER,
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE TABLE IF NOT EXISTS prices (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        component_id INTEGER NOT NULL REFERENCES components(id),
-        shop         TEXT NOT NULL,
-        currency     TEXT NOT NULL DEFAULT 'KRW',
-        price        INTEGER NOT NULL,
-        url          TEXT,
-        scraped_at   TEXT DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(component_id, shop, scraped_at)
-    );
-    CREATE TABLE IF NOT EXISTS benchmarks (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        component_id INTEGER NOT NULL REFERENCES components(id),
-        game         TEXT NOT NULL,
-        resolution   TEXT NOT NULL,
-        setting      TEXT NOT NULL,
-        avg_fps      REAL,
-        low1_fps     REAL,
-        source_url   TEXT,
-        scraped_at   TEXT DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(component_id, game, resolution, setting, source_url)
-    );
-"""
-# Columns that a database created by an earlier version can lack.
-_ADDED_COLUMNS = {
-    "brand": "TEXT",
-    "model": "TEXT",
-    "socket": "TEXT",
-    "vram": "INTEGER",
-    "perf_score": "INTEGER DEFAULT 0",
-    "msrp": "INTEGER DEFAULT 0",
+_SETTINGS = {
+    'ultra': 'ultra', 'max': 'ultra', 'high': 'high', 'medium': 'medium', 'mid': 'medium', 'low': 'low', 'min': 'low',
 }
 
 
-def init_db(db_path: Path = DB_PATH) -> None:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(str(db_path))) as conn, conn:
-        conn.executescript(_SCHEMA)
-        existing = {row[1] for row in conn.execute("PRAGMA table_info(components)")}
-        for column, definition in _ADDED_COLUMNS.items():
-            if column not in existing:
-                conn.execute(f"ALTER TABLE components ADD COLUMN {column} {definition}")
-
-# ─────────────────────────────────────────────────────────────
-# Name normalisation helpers
-# ─────────────────────────────────────────────────────────────
 def normalize_gpu_name(raw: str) -> str:
-    """Map a scraped GPU name to our canonical name."""
-    s = re.sub(r"\s+", " ", raw.lower().strip())
-    # Remove vendor prefix duplicates like "nvidia geforce rtx 4090" -> "rtx 4090"
-    s = re.sub(r"^(nvidia\s+)?(geforce\s+)?", "", s)
-    s = re.sub(r"^(amd\s+)?(radeon\s+)?", "", s)
-    s = s.strip()
-    return GPU_ALIAS.get(s, raw.strip())
+    """Return the name under which a card is stored, or the name itself for another card."""
+    model = _MAKER_PREFIX.sub('', clean_text(raw).lower())
+    return _GPU_NAME_BY_MODEL.get(model, raw.strip())
+
 
 def normalize_resolution(raw: str) -> str:
-    s = raw.lower().strip()
-    for k, v in RESOLUTION_MAP.items():
-        if k in s:
-            return v
-    m = re.search(r"(\d{3,4})\s*x\s*(\d{3,4})", s)
-    if m:
-        h = int(m.group(2))
-        return "2160" if h >= 2000 else "1440" if h >= 1350 else "1080"
-    m2 = re.search(r"(\d{3,4})p?", s)
-    if m2:
-        p = int(m2.group(1))
-        return "2160" if p >= 2000 else "1440" if p >= 1350 else "1080"
-    return "1080"
+    text = raw.lower()
+    known = next((resolution for name, resolution in _RESOLUTIONS.items() if name in text), None)
+    stated = re.search(r'\d{3,4}\s*x\s*(\d{3,4})', text) or re.search(r'(\d{3,4})', text)
+    height = int(stated[1]) if stated else 0
+    return known or ('2160' if height >= 2000 else '1440' if height >= 1350 else '1080')
+
 
 def normalize_setting(raw: str) -> str:
-    s = raw.lower().strip()
-    for k, v in SETTING_MAP.items():
-        if k in s:
-            return v
-    return "high"
+    text = raw.lower()
+    return next((setting for name, setting in _SETTINGS.items() if name in text), 'high')
 
 
-def to_float(s: str) -> Optional[float]:
-    m = re.search(r"(\d[\d,]*\.?\d*)", s.replace(" ", ""))
-    return float(m.group(1).replace(",", "")) if m else None
+def to_float(text: str) -> Optional[float]:
+    number = re.search(r'\d[\d,]*\.?\d*', text.replace(' ', ''))
+    return float(number[0].replace(',', '')) if number else None
 
-def fps_from_score_cell(s: str) -> Optional[float]:
-    """Extract FPS from cells like '67.4% (133.2)'."""
-    m = re.search(r"\((\d[\d,]*\.?\d*)\)", s)
-    if m:
-        return float(m.group(1).replace(",", ""))
-    return to_float(s)
-
-# ─────────────────────────────────────────────────────────────
-# HTTP helpers
-# ─────────────────────────────────────────────────────────────
-def fetch_html(url: str, retries: int = 3) -> str:
-    for attempt in range(retries):
-        try:
-            return download_source(url, headers=HEADERS, timeout=20).text()
-        except OSError:
-            if attempt == retries - 1:
-                raise
-            time.sleep(2 ** attempt)
-    return ""
-
-# ─────────────────────────────────────────────────────────────
-# DB helpers
-# ─────────────────────────────────────────────────────────────
-def upsert_component(conn: sqlite3.Connection, ctype: str, name: str,
-                     brand: str = "", perf_score: int = 0, tdp: int = 0) -> int:
-    cur = conn.cursor()
-    cur.execute("SELECT id FROM components WHERE type=? AND name=?", (ctype, name))
-    row = cur.fetchone()
-    if row is None:
-        cur.execute("SELECT id FROM components WHERE name=?", (name,))
-        row = cur.fetchone()
-
-    if row is not None:
-        cid = int(row[0])
-        cur.execute("""
-            UPDATE components
-            SET brand=?,
-                perf_score=CASE WHEN ? > 0 THEN ? ELSE perf_score END,
-                tdp=CASE WHEN ? > 0 THEN ? ELSE tdp END
-            WHERE id=?
-        """, (brand, perf_score, perf_score, tdp, tdp, cid))
-    else:
-        cur.execute("""
-            INSERT INTO components(type, name, brand, perf_score, tdp)
-            VALUES (?,?,?,?,?)
-        """, (ctype, name, brand, perf_score, tdp))
-        cid = int(cur.lastrowid)
-    conn.commit()
-    return cid
-
-def upsert_benchmark(conn: sqlite3.Connection, component_id: int, game: str,
-                     resolution: str, setting: str, avg_fps: Optional[float],
-                     low1_fps: Optional[float], source_url: str) -> None:
-    conn.execute("""
-        INSERT OR REPLACE INTO benchmarks
-            (component_id, game, resolution, setting, avg_fps, low1_fps, source_url)
-        VALUES (?,?,?,?,?,?,?)
-    """, (component_id, game, resolution, setting, avg_fps, low1_fps, source_url))
-
-def upsert_price(conn: sqlite3.Connection, component_id: int, shop: str,
-                 price: int, url: str, currency: str = "KRW") -> None:
-    conn.execute("""
-        INSERT OR IGNORE INTO prices
-            (component_id, shop, currency, price, url)
-        VALUES (?,?,?,?,?)
-    """, (component_id, shop, currency, price, url))
-
-def danawa_search_url(query: str) -> str:
-    return "https://search.danawa.com/dsearch.php?query=" + quote_plus(query.strip())
+# ---------------------------------------------------------------- which listing of Danawa is the wanted part
 
 
-def strip_html(s: str) -> str:
-    return clean_text(strip_html_tags(s))
-
-def canonical_product_name(value: str) -> str:
-    return clean_text(remove_product_marketing_terms(clean_text(value).lower()))
+def danawa_category_matches(part_type: str, category: str) -> bool:
+    return danawa_category_label_matches(clean_text(part_type).lower(), clean_text(category).lower(), extended_types=False)
 
 
 def danawa_url_category_matches(part_type: str, url: str) -> bool:
-    ctype = clean_text(part_type).lower()
-    if ctype == "gpu":
-        cate = danawa_url_category_id(url)
-        return cate in GPU_DANAWA_CATEGORY_IDS if cate else False
-    if ctype in {"storage", "ssd"}:
-        cate = danawa_url_category_id(url)
-        return cate in STORAGE_DANAWA_CATEGORY_IDS if cate else True
-    return True
+    kind, category = part_kind(part_type), danawa_url_category_id(url)
+    if kind == 'gpu':
+        return category in DANAWA_CATEGORY_IDS['gpu']
+    return kind != 'storage' or not category or category in DANAWA_CATEGORY_IDS['storage']
 
-def reference_price_for_part(part_type: str, query: str) -> int:
-    if clean_text(part_type).lower() != "gpu":
-        return 0
-    key = clean_text(query).lower()
-    if key in PRICE_HINTS:
-        return PRICE_HINTS[key]
-    q_tokens = set(canonical_product_name(key).split())
-    best_name = ""
-    best_score = 0.0
-    for name in PRICE_HINTS:
-        n_tokens = set(canonical_product_name(name).split())
-        inter = len(q_tokens & n_tokens)
-        score = inter / max(1, len(q_tokens | n_tokens))
-        if score > best_score:
-            best_name = name
-            best_score = score
-    return PRICE_HINTS.get(best_name, 0) if best_score >= 0.4 else 0
-
-def price_sane_for_part(part_type: str, price: int, query: str) -> bool:
-    if price <= 0:
-        return False
-    ctype = clean_text(part_type).lower()
-    reference = reference_price_for_part(part_type, query)
-    if reference <= 0:
-        return price >= (80000 if ctype == "gpu" else 1000)
-    if ctype == "gpu":
-        return max(70000, int(reference * 0.45)) <= price <= int(reference * 1.85)
-    return price >= 1000
-
-def danawa_category_matches(part_type: str, category: str) -> bool:
-    return danawa_category_label_matches(
-        clean_text(part_type).lower(), clean_text(category).lower(), extended_types=False,
-    )
 
 def danawa_query_for_part(query: str, part_type: str) -> str:
-    return append_danawa_query_suffix(
-        clean_text(query), clean_text(part_type).lower(), extended_types=False,
-    )
+    return append_danawa_query_suffix(clean_text(query), clean_text(part_type).lower())
 
-def danawa_name_rejected(part_type: str, product_name: str, category: str = "") -> bool:
-    ctype = clean_text(part_type).lower()
-    name = clean_text(product_name).lower()
-    label = clean_text(category).lower()
-    if ctype == "gpu":
+
+def danawa_name_rejected(part_type: str, product_name: str, category: str = '') -> bool:
+    """Tell whether a name is that of an accessory or a complete computer."""
+    kind, name = part_kind(part_type), clean_text(product_name).lower()
+    if kind == 'gpu':
         return danawa_gpu_name_rejected(name)
-    if label and danawa_category_matches(part_type, label):
+    if kind not in ('ram', 'storage', 'psu') or clean_text(category) and danawa_category_matches(part_type, category):
         return False
-    if ctype in {"ram", "memory"}:
-        return any(token in name for token in ["메인보드", "메인 보드", " cpu ", "키트", "kit", "h610m", "b550", "b650", "b760"])
-    if ctype in {"storage", "ssd"}:
-        reject_tokens = [
-            "노트북", "게이밍 pc", "데스크탑", "컴퓨터 본체", "외장", "portable",
-            "케이스", "enclosure", "도킹", "dock", "허브", "hub", "usb", "sd카드", "메모리카드",
-        ]
-        return any(token in name for token in reject_tokens)
-    if ctype == "psu":
-        return any(token in name for token in ["케이블", "연장", "변환"])
-    return False
+    return any(word in name for word in REJECTED_WORDS[kind])
 
-def category_from_danawa_block(block: str) -> str:
-    return shared_category_from_danawa_block(block, clean_text=clean_text)
 
-def product_model_tokens(value: str) -> set:
-    return model_tokens_from_text(re.sub(r"\s+", " ", value.lower()))
+def product_model_tokens(name: str) -> set:
+    return model_tokens_from_text(clean_text(name.lower()))
 
-def product_variant_tokens(value: str) -> set:
-    words = set(re.sub(r"[^a-z0-9]+", " ", value.lower()).split())
-    return words & PRODUCT_VARIANT_TOKENS
+
+def _variant_tokens(name: str) -> set:
+    return PRODUCT_VARIANT_TOKENS & set(re.sub(r'[^a-z0-9]+', ' ', name.lower()).split())
+
 
 def compatible_product_name(query: str, product_name: str) -> bool:
-    q_models = product_model_tokens(query)
-    p_models = product_model_tokens(product_name)
-    if q_models and p_models and not (q_models & p_models):
+    """Tell whether two names may mean the same model, as far as both state one."""
+    wanted, offered = product_model_tokens(query), product_model_tokens(product_name)
+    if not wanted or not offered:
+        return True
+    return bool(wanted & offered) and _variant_tokens(query) == _variant_tokens(product_name)
+
+
+def _words(name: str) -> set:
+    return set(clean_text(remove_product_marketing_terms(name)).split())
+
+
+def usual_price(query: str) -> int:
+    """Return roughly what a card costs, by the most similar known name, or 0."""
+    name = clean_text(query).lower()
+    if name in PRICE_HINTS:
+        return PRICE_HINTS[name]
+    wanted = _words(name)
+    similarity = {known: len(wanted & _words(known)) / max(1, len(wanted | _words(known))) for known in PRICE_HINTS}
+    best = max(similarity, key=similarity.__getitem__)
+    return PRICE_HINTS[best] if similarity[best] >= 0.4 else 0
+
+
+def price_sane_for_part(part_type: str, price: int, query: str) -> bool:
+    if part_kind(part_type) != 'gpu':
+        return price >= 1000
+    usual = usual_price(query)
+    return max(70000, int(usual * 0.45)) <= price <= int(usual * 1.85) if usual else price >= 80000
+
+
+def danawa_candidate_valid(part_type: str, query: str, product_name: str, category: str, url: str, price: int) -> bool:
+    kind = part_kind(part_type)
+    labelled, linked = danawa_category_matches(part_type, category), danawa_url_category_matches(part_type, url)
+    # A graphics card must be known as one. For other parts only a category that contradicts counts.
+    if not (labelled or linked if kind == 'gpu' else labelled and linked):
         return False
-    if q_models and p_models and product_variant_tokens(query) != product_variant_tokens(product_name):
+    if kind == 'storage' and 'nvme' in query.lower() and not any(
+            word in product_name.lower() for word in ('nvme', 'm.2', 'm2')):
         return False
-    return True
-
-def danawa_candidate_valid(part_type: str, query: str, product_name: str,
-                           category: str, url: str, price: int) -> bool:
-    ctype = clean_text(part_type).lower()
-    if ctype == "gpu":
-        if not (danawa_category_matches(part_type, category) or danawa_url_category_matches(part_type, url)):
-            return False
-        if danawa_name_rejected(part_type, product_name, category):
-            return False
-        if query and product_name and not compatible_product_name(query, product_name):
-            return False
-        return price_sane_for_part(part_type, price, query)
-
-    if category and not danawa_category_matches(part_type, category):
-        return False
-    if ctype in {"storage", "ssd"} and not danawa_url_category_matches(part_type, url):
-        return False
-    if danawa_name_rejected(part_type, product_name, category):
-        return False
-    if ctype in {"storage", "ssd"} and "nvme" in clean_text(query).lower():
-        if not any(token in clean_text(product_name).lower() for token in ["nvme", "m.2", "m2"]):
-            return False
-    if query and product_name and not compatible_product_name(query, product_name):
-        return False
-    return price_sane_for_part(part_type, price, query)
+    return (not danawa_name_rejected(part_type, product_name, category)
+            and (not query or not product_name or compatible_product_name(query, product_name))
+            and price_sane_for_part(part_type, price, query))
 
 
-def first_anchor_from_block(block: str) -> Tuple[str, str]:
-    return shared_first_anchor_from_block(block, clean_text=clean_text)
+def _cheapest(products: Iterable[Product], query: str, part_type: str) -> Optional[Product]:
+    valid = [product for product in products if danawa_candidate_valid(
+        part_type, query, product['name'], product['category'], product['url'], product['price'])]
+    return min(valid, default=None, key=lambda product: (product['price'], len(product['name'])))
 
 
-def parse_danawa_top_product_regex(
-    html: str,
-    search_url: str,
-    query: str = "",
-    part_type: str = "",
-) -> Optional[Dict[str, object]]:
-    candidates: List[Dict[str, object]] = []
-    for row in danawa_regex_products(html, search_url, clean_text=clean_text):
-        if not danawa_candidate_valid(part_type, query, row["name"], row["category"], row["url"], row["price"]):
-            continue
-        candidates.append({key: row[key] for key in ("name", "price", "url", "category")})
+def _price_in_text(text: str, search_url: str) -> Optional[Product]:
+    price = re.search(r'(\d[\d,]{4,})\s*원', text)
+    return {'name': '', 'price': parse_price_value(price[1]), 'url': search_url} if price else None
 
-    if candidates:
-        candidates.sort(key=lambda item: (int(item.get("price") or 0), len(clean_text(str(item.get("name") or "")))))
-        return candidates[0]
 
-    if not part_type:
-        text = strip_html(html)
-        m = re.search(r"(\d[\d,]{4,})\s*원", text)
-        if m:
-            return {"name": "", "price": parse_price_value(m.group(1)), "url": search_url}
-    return None
+def parse_danawa_top_product_regex(html: str, search_url: str, query: str = '', part_type: str = '') -> Optional[Product]:
+    """Return the cheapest valid product of a result page. Without a type, any price on the page is better than none."""
+    cheapest = _cheapest(danawa_regex_products(html, search_url, clean_text=clean_text), query, part_type)
+    return cheapest or (None if part_type else _price_in_text(clean_text(strip_html_tags(html)), search_url))
 
-def parse_danawa_top_product(
-    html: str,
-    search_url: str,
-    query: str = "",
-    part_type: str = "",
-) -> Optional[Dict[str, object]]:
+
+def parse_danawa_top_product(html: str, search_url: str, query: str = '', part_type: str = '') -> Optional[Product]:
+    """Do the same with BeautifulSoup, where it is installed: it also understands the page of a single product."""
     if BeautifulSoup is None:
         return parse_danawa_top_product_regex(html, search_url, query, part_type)
-
-    soup = BeautifulSoup(html, "html.parser")
-    candidates: List[Dict[str, object]] = []
-    for row in danawa_soup_products(
-        soup, search_url, clean_text=clean_text,
-        link_selector=".prod_name a, a[name='productName'], a",
-    ):
-        if not danawa_candidate_valid(part_type, query, row["name"], row["category"], row["url"], row["price"]):
-            continue
-        candidates.append({
-            "name": row["name"],
-            "price": row["price"],
-            "url": row["url"],
-            "category": clean_text(row["category"]),
-        })
-
-    if candidates:
-        candidates.sort(key=lambda item: (int(item.get("price") or 0), len(clean_text(str(item.get("name") or "")))))
-        return candidates[0]
-
-    price_el = soup.select_one(".price_sect strong, .prod_pricelist strong, .prod_price strong")
-    price = parse_price_value(price_el.get_text(" ")) if price_el else None
+    soup = BeautifulSoup(html, 'html.parser')
+    cheapest = _cheapest(danawa_soup_products(soup, search_url, clean_text=clean_text), query, part_type)
+    if cheapest:
+        return cheapest
+    shown = soup.select_one('.price_sect strong, .prod_pricelist strong, .prod_price strong')
+    price = parse_price_value(shown.get_text(' ')) if shown else None
     if price:
-        link_el = soup.select_one(".prod_name a, a[name='productName'], a")
-        href = link_el.get("href") if link_el else ""
-        product_name = clean_text(link_el.get_text(" ")) if link_el else ""
+        link = soup.select_one(".prod_name a, a[name='productName'], a")
+        href, name = (link.get('href'), clean_text(link.get_text(' '))) if link else ('', '')
         url = urljoin(search_url, href) if href else search_url
-        if (not part_type and (not query or not product_name or compatible_product_name(query, product_name))) or danawa_candidate_valid(part_type, query, product_name, "", url, price):
-            return {
-                "name": product_name,
-                "price": price,
-                "url": url,
-            }
+        if danawa_candidate_valid(part_type, query, name, '', url, price):
+            return {'name': name, 'price': price, 'url': url}
+    return (None if part_type else _price_in_text(soup.get_text(' '), search_url)) or parse_danawa_top_product_regex(
+        html, search_url, query, part_type)
 
-    if not part_type:
-        m = re.search(r"(\d[\d,]{4,})\s*원", soup.get_text(" "))
-        if m:
-            return {"name": "", "price": parse_price_value(m.group(1)), "url": search_url}
-    return parse_danawa_top_product_regex(html, search_url, query, part_type)
+# ---------------------------------------------------------------- tables with benchmarks
 
-def parse_danawa_price(html: str, search_url: str) -> Tuple[Optional[int], str]:
-    product = parse_danawa_top_product(html, search_url)
-    if not product:
-        return None, search_url
-    return product.get("price"), str(product.get("url") or search_url)
 
-# ─────────────────────────────────────────────────────────────
-# Site-specific parsers
-# ─────────────────────────────────────────────────────────────
-@dataclass
-class BenchmarkRow:
-    component_name: str
-    component_type: str
+class BenchmarkRow(NamedTuple):
     game: str
     resolution: str
     setting: str
-    avg_fps: Optional[float]
+    avg_fps: float
     low1_fps: Optional[float]
-    source_url: str = ""
-    extra: dict = field(default_factory=dict)
-
-def html_tables_regex(html: str) -> List[Tuple[List[str], List[List[str]]]]:
-    """Small dependency-free table extractor used when BeautifulSoup is unavailable."""
-    tables: List[Tuple[List[str], List[List[str]]]] = []
-    for table in re.findall(r"<table\b[^>]*>(.*?)</table>", html or "", re.I | re.S):
-        parsed_rows: List[List[str]] = []
-        for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.I | re.S):
-            cells = [
-                strip_html(cell)
-                for cell in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.I | re.S)
-            ]
-            if cells:
-                parsed_rows.append(cells)
-        if parsed_rows:
-            tables.append(([h.lower() for h in parsed_rows[0]], parsed_rows[1:]))
-    return tables
 
 
-def parse_tpu_gpu_review(html: str, source_url: str, component_name: str) -> List[BenchmarkRow]:
-    """
-    TechPowerUp GPU review page.
-    Benchmarks are shown in HTML tables with columns:
-      Resolution | Game | Low Quality | Medium Quality | High Quality | Average FPS | 1% Low
-    Table structure varies by review – this handles the common patterns.
-    """
-    if BeautifulSoup is None:
-        return parse_generic_benchmark_table(html, source_url, component_name)
-
-    soup = BeautifulSoup(html, "html.parser")
-    rows: List[BenchmarkRow] = []
-
-    for table in soup.find_all("table"):
-        headers = [clean_text(th.get_text(" ")).lower() for th in table.find_all("th")]
-        if not headers:
-            continue
-
-        # Identify columns
-        col: Dict[str, int] = {}
-        for i, h in enumerate(headers):
-            if "game"  in h or "title" in h:           col["game"]   = i
-            if "resol" in h or "1080"  in h or "1440" in h: col["res"] = i
-            if "setting" in h or "quality" in h:        col["set"]    = i
-            if "average" in h or "avg" in h:            col["avg"]    = i
-            if "1%" in h or "min" in h or "low" in h:  col["low1"]   = i
-
-        if "avg" not in col:
-            continue
-
-        for tr in table.find_all("tr")[1:]:
-            cells = [clean_text(td.get_text(" ")) for td in tr.find_all(["td", "th"])]
-            if len(cells) <= col.get("avg", 99):
-                continue
-            game_raw  = cells[col["game"]]  if "game" in col and col["game"] < len(cells) else "Unknown"
-            res_raw   = cells[col["res"]]   if "res"  in col and col["res"]  < len(cells) else "1080p"
-            set_raw   = cells[col["set"]]   if "set"  in col and col["set"]  < len(cells) else "High"
-            avg_fps   = to_float(cells[col["avg"]])
-            low1_fps  = to_float(cells[col["low1"]]) if "low1" in col and col["low1"] < len(cells) else None
-
-            rows.append(BenchmarkRow(
-                component_name=normalize_gpu_name(component_name),
-                component_type="GPU",
-                game=clean_text(game_raw),
-                resolution=normalize_resolution(res_raw),
-                setting=normalize_setting(set_raw),
-                avg_fps=avg_fps,
-                low1_fps=low1_fps,
-                source_url=source_url,
-            ))
-    return rows
+_TABLE = re.compile(r'<table\b', re.I)
+# What the title of a column contains.
+_COLUMNS = {
+    'game': ('game', 'title'), 'resolution': ('res',), 'setting': ('setting', 'quality', 'preset'),
+    'average': ('average', 'avg'), 'low': ('1%', 'minimum'),
+}
+_TPU_COLUMNS = {**_COLUMNS, 'resolution': ('resol', '1080', '1440'), 'low': ('1%', 'min', 'low')}
 
 
-def parse_tomshw_gpu_hierarchy(html: str, source_url: str) -> List[BenchmarkRow]:
-    """
-    Tom's Hardware GPU hierarchy page.
-    Extracts the public rasterization table:
-      GPU | 1080p Medium | 1080p Ultra | 1440p Ultra | 4K Ultra
-    The article reports geometric-mean FPS in parentheses, e.g. "67.4% (133.2)".
-    """
-    if BeautifulSoup is None:
-        for headers, body_rows in html_tables_regex(html):
-            if not any("gpu" in h or "card" in h for h in headers):
-                continue
-
-            name_col = next((i for i, h in enumerate(headers) if "graphics card" in h or "gpu" in h or h == "card"), 0)
-            metric_cols: List[Tuple[int, str, str]] = []
-            for i, h in enumerate(headers):
-                if "1080p" in h and "medium" in h:
-                    metric_cols.append((i, "1080", "medium"))
-                elif "1080p" in h and ("ultra" in h or "high" in h):
-                    metric_cols.append((i, "1080", "high"))
-                elif "1440p" in h and ("ultra" in h or "high" in h):
-                    metric_cols.append((i, "1440", "high"))
-                elif ("4k" in h or "2160" in h) and ("ultra" in h or "high" in h):
-                    metric_cols.append((i, "2160", "high"))
-
-            if not metric_cols:
-                continue
-
-            rows: List[BenchmarkRow] = []
-            for cells in body_rows:
-                if len(cells) <= name_col:
-                    continue
-                name = normalize_gpu_name(cells[name_col])
-                if not name:
-                    continue
-                for col_idx, resolution, setting in metric_cols:
-                    if len(cells) <= col_idx:
-                        continue
-                    fps = fps_from_score_cell(cells[col_idx])
-                    if fps is None:
-                        continue
-                    rows.append(BenchmarkRow(
-                        component_name=name,
-                        component_type="GPU",
-                        game="average_games",
-                        resolution=resolution,
-                        setting=setting,
-                        avg_fps=round(fps, 1),
-                        low1_fps=None,
-                        source_url=source_url,
-                    ))
-            if rows:
-                return rows
-        return []
-
-    soup = BeautifulSoup(html, "html.parser")
-
-    for table in soup.find_all("table"):
-        headers = [clean_text(th.get_text(" ")).lower() for th in table.find_all("th")]
-        if not any("gpu" in h or "card" in h for h in headers):
-            continue
-
-        name_col = next((i for i, h in enumerate(headers) if "graphics card" in h or "gpu" in h or h == "card"), 0)
-        metric_cols: List[Tuple[int, str, str]] = []
-        for i, h in enumerate(headers):
-            if "1080p" in h and "medium" in h:
-                metric_cols.append((i, "1080", "medium"))
-            elif "1080p" in h and ("ultra" in h or "high" in h):
-                metric_cols.append((i, "1080", "high"))
-            elif "1440p" in h and ("ultra" in h or "high" in h):
-                metric_cols.append((i, "1440", "high"))
-            elif ("4k" in h or "2160" in h) and ("ultra" in h or "high" in h):
-                metric_cols.append((i, "2160", "high"))
-
-        if not metric_cols:
-            continue
-
-        rows: List[BenchmarkRow] = []
-        for tr in table.find_all("tr")[1:]:
-            cells = [clean_text(td.get_text(" ")) for td in tr.find_all(["td", "th"])]
-            if len(cells) <= name_col:
-                continue
-            name = normalize_gpu_name(cells[name_col])
-            if not name:
-                continue
-            for col_idx, resolution, setting in metric_cols:
-                if len(cells) <= col_idx:
-                    continue
-                fps = fps_from_score_cell(cells[col_idx])
-                if fps is None:
-                    continue
-                rows.append(BenchmarkRow(
-                    component_name=name,
-                    component_type="GPU",
-                    game="average_games",
-                    resolution=resolution,
-                    setting=setting,
-                    avg_fps=round(fps, 1),
-                    low1_fps=None,
-                    source_url=source_url,
-                ))
+def _tables(html: str) -> Iterator[Tuple[List[str], List[List[str]]]]:
+    """Yield the titles of the columns and the other rows of each table."""
+    for table in read_all(html, _TABLE):
+        rows = [[cell.text(' ') for cell in row.inside('td', 'th')] for row in table.inside('tr')]
         if rows:
-            return rows
-    return []
+            yield [title.lower() for title in rows[0]], rows[1:]
 
 
-def parse_generic_benchmark_table(html: str, source_url: str, component_name: str) -> List[BenchmarkRow]:
-    """
-    Generic parser for benchmark pages with HTML tables.
-    Looks for: Game | Resolution | Setting | Average FPS | 1% Low
-    """
-    if BeautifulSoup is None:
-        rows: List[BenchmarkRow] = []
-        for headers, body_rows in html_tables_regex(html):
-            avg_idx  = next((i for i, h in enumerate(headers) if "average" in h or "avg" in h), None)
-            low_idx  = next((i for i, h in enumerate(headers) if "1%" in h or "minimum" in h), None)
-            game_idx = next((i for i, h in enumerate(headers) if "game" in h or "title" in h), None)
-            res_idx  = next((i for i, h in enumerate(headers) if "resol" in h or "res" in h), None)
-            set_idx  = next((i for i, h in enumerate(headers) if "setting" in h or "quality" in h or "preset" in h), None)
+def parse_benchmark_tables(html: str, page_kind: str = 'generic') -> List[BenchmarkRow]:
+    """Read every row with an average frame rate."""
+    # TechPowerUp has a "Low Quality" before the "1% Low": there the last matching column counts.
+    words, chosen = (_TPU_COLUMNS, -1) if page_kind == 'tpu' else (_COLUMNS, 0)
+    found = []
+    for titles, rows in _tables(html):
+        matching = {field: [index for index, title in enumerate(titles) if any(name in title for name in names)]
+                    for field, names in words.items()}
+        columns = {field: indexes[chosen] for field, indexes in matching.items() if indexes}
+        for cells in rows:
+            values = {field: cells[index] for field, index in columns.items() if index < len(cells)}
+            average = to_float(values.get('average', ''))
+            if average is not None:
+                found.append(BenchmarkRow(
+                    values.get('game', 'Unknown'), normalize_resolution(values.get('resolution', '1080p')),
+                    normalize_setting(values.get('setting', 'High')), average, to_float(values.get('low', ''))))
+    return found
 
-            if avg_idx is None:
-                continue
-
-            for cells in body_rows:
-                if len(cells) <= avg_idx:
-                    continue
-                game = cells[game_idx] if game_idx is not None and game_idx < len(cells) else "Unknown"
-                res_raw = cells[res_idx] if res_idx is not None and res_idx < len(cells) else "1080p"
-                set_raw = cells[set_idx] if set_idx is not None and set_idx < len(cells) else "High"
-                avg_fps = to_float(cells[avg_idx])
-                low1_fps = to_float(cells[low_idx]) if low_idx is not None and low_idx < len(cells) else None
-
-                rows.append(BenchmarkRow(
-                    component_name=normalize_gpu_name(component_name),
-                    component_type="GPU",
-                    game=clean_text(game),
-                    resolution=normalize_resolution(res_raw),
-                    setting=normalize_setting(set_raw),
-                    avg_fps=avg_fps,
-                    low1_fps=low1_fps,
-                    source_url=source_url,
-                ))
-        return rows
-
-    soup = BeautifulSoup(html, "html.parser")
-    rows: List[BenchmarkRow] = []
-
-    for table in soup.find_all("table"):
-        headers = [clean_text(th.get_text(" ")).lower() for th in table.find_all("th")]
-        if not headers:
-            continue
-
-        avg_idx  = next((i for i, h in enumerate(headers) if "average" in h or "avg" in h), None)
-        low_idx  = next((i for i, h in enumerate(headers) if "1%" in h or "minimum" in h), None)
-        game_idx = next((i for i, h in enumerate(headers) if "game" in h or "title" in h), None)
-        res_idx  = next((i for i, h in enumerate(headers) if "resol" in h or "res" in h), None)
-        set_idx  = next((i for i, h in enumerate(headers) if "setting" in h or "quality" in h or "preset" in h), None)
-
-        if avg_idx is None:
-            continue
-
-        for tr in table.find_all("tr")[1:]:
-            cells = [clean_text(td.get_text(" ")) for td in tr.find_all(["td", "th"])]
-            if len(cells) <= avg_idx:
-                continue
-
-            game     = cells[game_idx]  if game_idx is not None and game_idx < len(cells) else "Unknown"
-            res_raw  = cells[res_idx]   if res_idx  is not None and res_idx  < len(cells) else "1080p"
-            set_raw  = cells[set_idx]   if set_idx  is not None and set_idx  < len(cells) else "High"
-            avg_fps  = to_float(cells[avg_idx])
-            low1_fps = to_float(cells[low_idx]) if low_idx is not None and low_idx < len(cells) else None
-
-            rows.append(BenchmarkRow(
-                component_name=normalize_gpu_name(component_name),
-                component_type="GPU",
-                game=clean_text(game),
-                resolution=normalize_resolution(res_raw),
-                setting=normalize_setting(set_raw),
-                avg_fps=avg_fps,
-                low1_fps=low1_fps,
-                source_url=source_url,
-            ))
-    return rows
+# ---------------------------------------------------------------- storing
 
 
-# ─────────────────────────────────────────────────────────────
-# CSV import (manual benchmark data entry)
-# ─────────────────────────────────────────────────────────────
+def fetch_html(url: str) -> str:
+    """Download a page, with two more attempts if the connection fails."""
+    for pause in (1, 2):
+        try:
+            return download_source(url, headers=HEADERS, timeout=20).text()
+        except OSError:
+            time.sleep(pause)
+    return download_source(url, headers=HEADERS, timeout=20).text()
+
+
+def store_benchmarks(conn: sqlite3.Connection, part_type: str, name: str, rows: Iterable[BenchmarkRow], source_url: str) -> None:
+    component = upsert_component(conn, part_type, name)
+    conn.executemany("""
+        INSERT OR REPLACE INTO benchmarks(component_id, game, resolution, setting, avg_fps, low1_fps, source_url)
+        VALUES (?,?,?,?,?,?,?)
+    """, ((component, *row, source_url) for row in rows))
+
+
 def import_csv(path: Path, db_path: Path = DB_PATH) -> int:
-    """
-    Import benchmarks from a CSV file.
-    Required columns: component_name, component_type, game, resolution, setting, avg_fps
-    Optional columns: low1_fps, source_url
+    """Store the measurements of a CSV file, all of them or none, and return how many there were.
 
-    Example CSV:
-      component_name,component_type,game,resolution,setting,avg_fps,low1_fps,source_url
-      "NVIDIA RTX 4090",GPU,valorant,1080,low,540,480,https://...
+    The columns component_name, game and avg_fps are required, while component_type, resolution, setting,
+    low1_fps and source_url are optional:
+
+        component_name,component_type,game,resolution,setting,avg_fps,low1_fps,source_url
+        "NVIDIA RTX 4090",GPU,valorant,1080,low,540,480,https://...
     """
     count = 0
-    with closing(sqlite3.connect(str(db_path))) as conn, conn, open(path, newline="", encoding="utf-8-sig") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            name   = normalize_gpu_name(row.get("component_name", "").strip())
-            ctype  = row.get("component_type", "GPU").strip().upper()
-            game   = clean_text(row.get("game", ""))
-            res    = normalize_resolution(row.get("resolution", "1080p"))
-            sett   = normalize_setting(row.get("setting", "high"))
-            avg    = to_float(row.get("avg_fps", "") or "")
-            low1   = to_float(row.get("low1_fps", "") or "")
-            url    = row.get("source_url", "csv_import").strip()
-
-            if not name or not game or avg is None:
+    with closing(sqlite3.connect(db_path)) as conn, conn, open(path, newline='', encoding='utf-8-sig') as file:
+        for line in csv.DictReader(file):
+            values = {column: text.strip() for column, text in line.items() if column and text and text.strip()}
+            name, game = normalize_gpu_name(values.get('component_name', '')), clean_text(values.get('game', ''))
+            average = to_float(values.get('avg_fps', ''))
+            if not name or not game or average is None:
                 continue
-
-            cid = upsert_component(conn, ctype, name)
-            upsert_benchmark(conn, cid, game, res, sett, avg, low1, url)
+            row = BenchmarkRow(game, normalize_resolution(values.get('resolution', '1080p')),
+                               normalize_setting(values.get('setting', 'high')), average, to_float(values.get('low1_fps', '')))
+            store_benchmarks(conn, values.get('component_type', 'GPU'), name, [row], values.get('source_url', 'csv_import'))
             count += 1
-
-    print(f"[import_csv] Imported {count} rows from {path}")
-    return count
-
-
-# ─────────────────────────────────────────────────────────────
-# Main crawl loop
-# ─────────────────────────────────────────────────────────────
-def crawl_url(url: str, component_name: str, component_type: str,
-              conn: sqlite3.Connection, site_tag: str = "generic") -> int:
-    print(f"  [fetch] {url}")
-    html = fetch_html(url)
-
-    if site_tag == "tpu":
-        bench_rows = parse_tpu_gpu_review(html, url, component_name)
-    elif site_tag == "tomshw":
-        bench_rows = parse_tomshw_gpu_hierarchy(html, url)
-    else:
-        bench_rows = parse_generic_benchmark_table(html, url, component_name)
-
-    if not bench_rows:
-        print(f"  [warn] No benchmark rows parsed from {url}")
-        return 0
-
-    if site_tag == "tomshw":
-        conn.execute(
-            "DELETE FROM benchmarks WHERE source_url=? AND game=?",
-            (url, "average_games"),
-        )
-
-    count = 0
-    for br in bench_rows:
-        cid = upsert_component(conn, br.component_type, br.component_name)
-        upsert_benchmark(conn, cid, br.game, br.resolution, br.setting,
-                         br.avg_fps, br.low1_fps, br.source_url)
-        count += 1
-
-    conn.commit()
-    print(f"  [ok] Stored {count} benchmark rows")
+    print(f'[import-csv] Imported {count} rows from {path}')
     return count
 
 
 def crawl_all(db_path: Path = DB_PATH) -> None:
+    """Store the benchmarks of all pages in SOURCE_URLS."""
     if not SOURCE_URLS:
-        print("[warn] SOURCE_URLS is empty – no pages to crawl.")
-        print("       Add real benchmark page URLs to SOURCE_URLS in crawl_data.py,")
-        print("       or use --import-csv to load data from a CSV file.")
+        print('[warn] SOURCE_URLS in crawl_data.py is empty, so there is no page to read.')
+        print('       Add pages with benchmark tables to it, or use import-csv to load a CSV file.')
         return
-
-    init_db(db_path)
+    create_tables(db_path)
     total = 0
-    with closing(sqlite3.connect(str(db_path))) as conn:
-        for site_tag, url, component_name, component_type in SOURCE_URLS:
-            print(f"[crawl] {component_name} ({site_tag}) ← {url}")
+    with closing(sqlite3.connect(db_path)) as conn:
+        for page_kind, url, name, part_type in SOURCE_URLS:
+            print(f'[crawl] {name} ({page_kind}) ← {url}')
             try:
-                total += crawl_url(url, component_name, component_type, conn, site_tag)
-            except Exception as e:
-                print(f"  [error] {e}")
+                rows = parse_benchmark_tables(fetch_html(url), page_kind)
+                with conn:
+                    store_benchmarks(conn, part_type, normalize_gpu_name(name), rows, url)
+                total += len(rows)
+                print(f'  [ok] Stored {len(rows)} benchmark rows' if rows else f'  [warn] No benchmark rows in {url}')
+            except Exception as error:  # The next page may still work.
+                print(f'  [error] {error}')
             time.sleep(2)
+    print(f'\n[done] Total benchmark rows stored: {total}')
 
-    print(f"\n[done] Total benchmark rows stored: {total}")
 
-
-# ─────────────────────────────────────────────────────────────
-# CLI
-# ─────────────────────────────────────────────────────────────
-def crawl_danawa_price(conn: sqlite3.Connection, ctype: str, name: str) -> bool:
-    search_url = danawa_search_url(danawa_query_for_part(name, ctype))
-    html = fetch_html(search_url)
-    product = parse_danawa_top_product(html, search_url, name, ctype)
-    price = int(product.get("price")) if product and product.get("price") else None
-    product_url = str(product.get("url")) if product and product.get("url") else search_url
-    if not price:
-        print(f"  [warn] price not found: {name}")
+def crawl_danawa_price(conn: sqlite3.Connection, part_type: str, name: str) -> bool:
+    """Store the lowest price that Danawa lists for a part, and tell whether there was one."""
+    search_url = danawa_search_url(danawa_query_for_part(name, part_type))
+    product = parse_danawa_top_product(fetch_html(search_url), search_url, name, part_type)
+    if not product:
+        print(f'  [warn] price not found: {name}')
         return False
-    cid = upsert_component(conn, ctype, name)
-    upsert_price(conn, cid, "Danawa", price, product_url or search_url)
-    conn.commit()
-    product_name = str(product.get("name") or name) if product else name
-    print(f"  [ok] {name}: {price:,} KRW ({product_name})")
+    with conn:
+        conn.execute('INSERT OR IGNORE INTO prices(component_id, shop, currency, price, url) VALUES (?,?,?,?,?)',
+                     (upsert_component(conn, part_type, name), 'Danawa', 'KRW', product['price'], product['url']))
+    print(f'  [ok] {name}: {product["price"]:,} KRW ({product["name"] or name})')
     return True
 
+
 def crawl_prices(db_path: Path = DB_PATH, limit: int = 0, delay: float = 1.0) -> None:
-    init_db(db_path)
-    targets = PRICE_TARGETS[:limit] if limit and limit > 0 else PRICE_TARGETS
+    """Store the current prices of PRICE_TARGETS, or only of the first ones."""
+    create_tables(db_path)
+    targets = PRICE_TARGETS[:limit] if limit > 0 else PRICE_TARGETS
     stored = 0
-    with closing(sqlite3.connect(str(db_path))) as conn:
-        for ctype, name in targets:
-            print(f"[price] {name}")
+    with closing(sqlite3.connect(db_path)) as conn:
+        for part_type, name in targets:
+            print(f'[price] {name}')
             try:
-                if crawl_danawa_price(conn, ctype, name):
-                    stored += 1
-            except Exception as e:
-                print(f"  [error] {e}")
+                stored += crawl_danawa_price(conn, part_type, name)
+            except Exception as error:  # The next part may still work.
+                print(f'  [error] {error}')
             time.sleep(max(0.0, delay))
-    print(f"\n[done] Price rows stored: {stored}/{len(targets)}")
+    print(f'\n[done] Price rows stored: {stored}/{len(targets)}')
 
-if __name__ == "__main__":
-    import argparse
 
-    p = argparse.ArgumentParser(description="PC Benchmark Crawler / CSV Importer")
-    p.add_argument("--db", default=str(DB_PATH), help="SQLite DB path")
-    sub = p.add_subparsers(dest="cmd")
-
-    sub.add_parser("crawl", help="Crawl all SOURCE_URLS")
-
-    price = sub.add_parser("crawl-prices", help="Crawl Danawa prices for catalog parts")
-    price.add_argument("--limit", type=int, default=0, help="Maximum number of parts to crawl")
-    price.add_argument("--delay", type=float, default=1.0, help="Delay between requests in seconds")
-
-    imp = sub.add_parser("import-csv", help="Import benchmarks from a CSV file")
-    imp.add_argument("csv_path", help="Path to CSV file")
-
-    init = sub.add_parser("init-db", help="Initialise DB schema only")
-
-    args = p.parse_args()
-    db = Path(args.db)
-
-    if args.cmd == "crawl":
-        crawl_all(db)
-    elif args.cmd == "crawl-prices":
-        crawl_prices(db, limit=args.limit, delay=args.delay)
-    elif args.cmd == "import-csv":
-        init_db(db)
-        import_csv(Path(args.csv_path), db)
-    elif args.cmd == "init-db":
-        init_db(db)
-        print(f"DB initialised at {db}")
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--db', type=Path, default=DB_PATH, help='SQLite database')
+    commands = parser.add_subparsers(dest='command')
+    commands.add_parser('crawl', help='store the benchmarks of the pages in SOURCE_URLS')
+    prices = commands.add_parser('crawl-prices', help='store current prices of Danawa')
+    prices.add_argument('--limit', type=int, default=0, help='how many parts to look up, 0 for all')
+    prices.add_argument('--delay', type=float, default=1.0, help='seconds between two requests')
+    table = commands.add_parser('import-csv', help='store the benchmarks of a CSV file')
+    table.add_argument('csv_path', type=Path)
+    commands.add_parser('init-db', help='only create the tables')
+    args = parser.parse_args()
+    if args.command == 'crawl':
+        crawl_all(args.db)
+    elif args.command == 'crawl-prices':
+        crawl_prices(args.db, args.limit, args.delay)
+    elif args.command == 'import-csv':
+        create_tables(args.db)
+        import_csv(args.csv_path, args.db)
+    elif args.command == 'init-db':
+        create_tables(args.db)
+        print(f'DB initialised at {args.db}')
     else:
-        p.print_help()
+        parser.print_help()
+
+
+if __name__ == '__main__':
+    main()

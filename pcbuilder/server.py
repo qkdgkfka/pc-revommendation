@@ -9,12 +9,11 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore
 
-from server_catalogs import CATALOGS
-
-from . import database
 from . import runtime as state
-from .http import Handler
-from .requests import trusted_host_names
+from .catalogs.part_catalog import CATALOGS
+from .prices import database
+from .web.http import Handler
+from .web.requests import trusted_host_names
 
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_PORT = 4000
@@ -69,7 +68,7 @@ class AppServer(ThreadingHTTPServer):
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description='PC 견적 도우미 서버')
-    parser.add_argument('--static-dir', default=str(state.APP_DIR / 'dist'))
+    parser.add_argument('--static-dir', default=str(state.STATIC_DIR))
     parser.add_argument('--host', default=DEFAULT_HOST)
     parser.add_argument('--port', type=int, default=DEFAULT_PORT)
     parser.add_argument('--allowed-host', action='append', default=[], metavar='NAME',

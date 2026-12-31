@@ -15,7 +15,7 @@ test("ID lookup stops at a browse match without scanning reference catalogs", ()
     },
   });
   const domain = createBuilderDomain(state);
-  assert.equal(domain.findCatalogItemById("cpu"), first);
+  assert.equal(domain.findPartById("cpu", "cpu"), first);
   assert.equal(reads, 0);
 });
 

@@ -1601,5 +1601,61 @@
     "image_url": "https://images.igdb.com/igdb/image/upload/t_cover_big/co2855.jpg",
     "sha256": "e06f41bb4752e1e3bfc92dcbc13b691c548d63452ddb93c40b3d883ff57c9f8c",
     "checked_at": "2026-10-10T07:01:36.519126+00:00"
+  },
+  "honkai_star_rail": {
+    "name": "Honkai: Star Rail",
+    "source_url": "https://apps.apple.com/us/app/id1599719154",
+    "image_url": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ac/a1/68/aca16826-6fa8-ecca-3730-5ea4578e35b4/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg",
+    "sha256": "45ad36982764ce3222dbdb523df33cc753c6a0047ddeb35fd7ee653fdcae3277",
+    "checked_at": "2026-12-31T01:36:06.712751+00:00"
+  },
+  "neverness_to_everness": {
+    "name": "NTE: Neverness to Everness",
+    "source_url": "https://store.steampowered.com/app/4508340/",
+    "image_url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4508340/7bc8d8544b206238862d700a74c8d68f0db759fb/header.jpg?t=1797979779",
+    "sha256": "dd5759cd24ab2af7dda7aa586d4ce1b7eade9ca3688353f989a9d5289f882320",
+    "checked_at": "2026-12-31T01:36:06.713295+00:00"
+  },
+  "arknights_endfield": {
+    "name": "Arknights: Endfield",
+    "source_url": "https://store.steampowered.com/app/4732690/",
+    "image_url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4732690/28ddc0e937d3aeae5357541417d2c6af792a85f4/header.jpg?t=1797562003",
+    "sha256": "bcf1ecf4739428f6f8e28a36940748fefa1cf35f9965f31984fd96270b97edee",
+    "checked_at": "2026-12-31T01:36:06.716785+00:00"
+  },
+  "silver_palace": {
+    "name": "Silver Palace",
+    "source_url": "https://apps.apple.com/us/app/id6758292278",
+    "image_url": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/ab/53/2d/ab532d4c-7950-9ce0-b6f6-2814953d8805/AppIcon-0-0-1x_U007emarketing-0-4-85-220.png/100x100bb.jpg",
+    "sha256": "f38e87d1573d8b0723810bf8a7adcf9e42ac57292904671aac6bbdabbbf41009",
+    "checked_at": "2026-12-31T01:36:06.790535+00:00"
+  },
+  "azur_promilia": {
+    "name": "아주르 프로밀리아",
+    "source_url": "https://apps.apple.com/kr/app/id6754899430",
+    "image_url": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/b1/46/ee/b146ee5d-03be-78d3-b02e-4fbd32b1e053/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg",
+    "sha256": "5bd85cc092b85b0ce6b695c07e453f1ffacd7402e04f8666038745905a978910",
+    "checked_at": "2026-12-31T01:36:06.791155+00:00"
+  },
+  "infinity_nikki": {
+    "name": "Infinity Nikki",
+    "source_url": "https://store.steampowered.com/app/3164330/",
+    "image_url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3164330/ee0d5a2846a181ea16104ee1b7b65be982bef9e8/header.jpg?t=1795748716",
+    "sha256": "46a578688c1243e8c25b4bfbbf8d38559a73e8afdb75d2626ef622372e52328e",
+    "checked_at": "2026-12-31T01:36:07.129224+00:00"
+  },
+  "seven_deadly_sins_origin": {
+    "name": "The Seven Deadly Sins: Origin",
+    "source_url": "https://store.steampowered.com/app/3679080/",
+    "image_url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3679080/86b4734355e3e43b8323426e69d127ce79bab888/header.jpg?t=1791364897",
+    "sha256": "5a300e7b1b87ad45879ee113fa27caa391feb93ed08260d633f267c3d95a42ff",
+    "checked_at": "2026-12-31T01:36:07.153415+00:00"
+  },
+  "duet_night_abyss": {
+    "name": "Duet Night Abyss",
+    "source_url": "https://store.steampowered.com/app/3950020/",
+    "image_url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3950020/fc44d9bbb475a419a41274bd3960377985c64838/header.jpg?t=1796085621",
+    "sha256": "85ac95c3943e98a93e298fd4de5e97b3167ad92e882e9e7c80201137825e73e0",
+    "checked_at": "2026-12-31T01:36:07.160336+00:00"
   }
 }

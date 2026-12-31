@@ -4,9 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import game_benchmarks
-from pcbuilder import fps
-from server_catalogs import CATALOGS
+from pcbuilder.catalogs.part_catalog import CATALOGS
+from pcbuilder.performance import fps, game_database, measurements
 
 
 class FpsPerformanceTests(unittest.TestCase):
@@ -45,11 +44,13 @@ class FpsPerformanceTests(unittest.TestCase):
 
     def test_ram_spec_change_and_snapshot_replacement_invalidate_compute(self):
         args = list(self.conditions())
+        self.addCleanup(measurements.load_measurements.cache_clear)  # Or later tests see the empty file.
         with tempfile.TemporaryDirectory() as folder:
             snapshot = Path(folder) / 'benchmarks.json'
             snapshot.write_text('{"measurements": []}', encoding='utf-8')
-            with patch.object(game_benchmarks, 'SNAPSHOT_PATH', snapshot), \
-                 patch.object(fps, 'estimate_from_measurements', return_value=None) as measurements:
+            with patch.object(game_database, 'SNAPSHOT_PATH', snapshot), \
+                 patch.object(game_database, 'load_snapshot', return_value=None), \
+                 patch.object(fps, 'estimate_from_measurements', return_value=None) as estimate:
                 first = fps.estimate_fps_bundle(*args)
                 args[2]['gb'] = 8
                 args[2]['speed'] = 2133
@@ -57,7 +58,7 @@ class FpsPerformanceTests(unittest.TestCase):
                 self.assertNotEqual(first['fps_by_option'], second['fps_by_option'])
                 snapshot.write_text('{"measurements": [], "revision": 2}', encoding='utf-8')
                 fps.estimate_fps_bundle(*args)
-                self.assertEqual(12, measurements.call_count)
+                self.assertEqual(12, estimate.call_count)
 
     def test_batch_checks_the_input_files_once_and_ends_with_the_ranking(self):
         args = self.conditions()
@@ -72,6 +73,19 @@ class FpsPerformanceTests(unittest.TestCase):
                 raise RuntimeError('ranking failed')
             fps.estimate_fps_bundle(*args)
             self.assertEqual((2, 8), (revision.call_count, measurements.call_count))
+
+    def test_products_of_a_shop_perform_as_their_chip_whatever_their_name(self):
+        ram, processor = dict(CATALOGS['ram'][-1]), CATALOGS['cpu'][0]
+        product = {'id': 'shop_1', 'name': 'ZOTAC GAMING TWIN Edge OC White', 'price': 1}
+        cpu = {**processor, **product, 'performance_ref_id': processor['id']}
+        for game in ('cyberpunk2077', 'stardew_valley', 'unknown_game'):
+            for chip in CATALOGS['gpu']:
+                with self.subTest(game=game, gpu=chip['id']):
+                    gpu = {**chip, **product, 'performance_ref_id': chip['id']}
+                    expected = fps.estimate_fps_bundle(chip, processor, ram, game, '1440', 144, [])
+                    actual = fps.estimate_fps_bundle(gpu, cpu, ram, game, '1440', 144, [])
+                    for field in ('fps_by_option', 'low1_by_option', 'bottleneck_by_option', 'fps_range_by_option'):
+                        self.assertEqual(expected[field], actual[field])
 
     def test_batch_of_one_thread_does_not_freeze_another_thread(self):
         with patch.object(fps, 'data_revision', return_value='revision'), fps.estimate_batch(), \

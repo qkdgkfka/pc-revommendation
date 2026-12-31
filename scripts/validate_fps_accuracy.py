@@ -67,20 +67,20 @@ def main():
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     sys.path.insert(0, str(args.project.resolve()))
-    import game_benchmarks as benchmarks
-    import game_database
-    from server_catalogs import CATALOGS, GAME_FPS_PROFILES, GAME_OPTIONS
+    from pcbuilder.performance import game_benchmarks as benchmarks, game_database, measurements
+    from pcbuilder.catalogs.game_catalog import GAME_FPS_PROFILES, GAME_OPTIONS
+    from pcbuilder.catalogs.part_catalog import CATALOGS
 
     # Never depend on or update the user's live SQLite/cache/crawling state.
     with patch.object(game_database, 'load_snapshot', return_value=None):
-        benchmarks.clear_caches()
-        observations = benchmarks.load_measurements()
+        measurements.clear_caches()
+        observations = measurements.load_measurements()
     report = evaluate(benchmarks, CATALOGS, GAME_FPS_PROFILES, observations, args.mode)
     measured_games = {row['game'] for row in observations}
     report['coverage'] = dict(
         selectable_games=len(GAME_OPTIONS), measured_games=len(measured_games),
         without_measurements=[game['id'] for game in GAME_OPTIONS if game['id'] not in measured_games],
-        snapshot_sha256=hashlib.sha256(benchmarks.SNAPSHOT_PATH.read_bytes()).hexdigest())
+        snapshot_sha256=hashlib.sha256(game_database.SNAPSHOT_PATH.read_bytes()).hexdigest())
     if args.output:
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(dict(summary=report['summary'], coverage=report['coverage']), ensure_ascii=False, indent=2))

@@ -3,10 +3,10 @@ import time
 import unittest
 
 import crawl_data as crawler
-from pcbuilder import quote_rules
-import product_metadata as metadata
-from retailer_pages import read_danawa_page
-import retailer_parsing
+from pcbuilder.products import product_parsing
+from pcbuilder.products.name_matching import compatible_price_name
+from pcbuilder.shops import quote_rules, retailer_parsing
+from pcbuilder.shops.retailer_pages import read_danawa_page
 
 
 SEARCH_URL = "https://prod.danawa.com/"
@@ -40,7 +40,7 @@ class SharedExtractionTests(unittest.TestCase):
         rows = list(parse_rows(PRODUCTS, SEARCH_URL, clean_text=crawler.clean_text))
         self.assertEqual(["FSP Hydro 750W &amp; Gold"], [row["name"] for row in rows])
 
-    def test_soup_rows_keep_hidden_price_and_the_source_node_for_runtime_images(self):
+    def test_soup_rows_prefer_the_hidden_price(self):
         if crawler.BeautifulSoup is None:
             self.skipTest("BeautifulSoup is optional")
         parse_rows = retailer_parsing.danawa_soup_products
@@ -49,7 +49,7 @@ class SharedExtractionTests(unittest.TestCase):
         self.assertEqual(1, len(rows))
         self.assertEqual("FSP Hydro 750W & Gold", rows[0]["name"])
         self.assertEqual(120000, rows[0]["price"])
-        self.assertEqual("productItem_2", rows[0]["node"].get("id"))
+        self.assertEqual("파워", rows[0]["category"])
 
     def test_sub_thousand_hidden_price_falls_back_to_the_display_price(self):
         html = PRODUCTS.replace('value="120000"', 'value="999"')
@@ -89,9 +89,9 @@ class AdapterContractTests(unittest.TestCase):
         ]:
             with self.subTest(query=query):
                 self.assertTrue(crawler.compatible_product_name(query, product))
-                self.assertFalse(metadata.compatible_price_name(query, product))
+                self.assertFalse(compatible_price_name(query, product))
         self.assertFalse(crawler.compatible_product_name("RTX 4070", "RTX 4070 Ti"))
-        self.assertFalse(metadata.compatible_price_name("RTX 4070", "RTX 4070 Ti"))
+        self.assertFalse(compatible_price_name("RTX 4070", "RTX 4070 Ti"))
 
     def test_live_search_selects_the_requested_vram_while_crawler_keeps_token_overlap(self):
         html = """
@@ -105,10 +105,8 @@ class AdapterContractTests(unittest.TestCase):
                 crawler_row = getattr(crawler, parse_name)(html, SEARCH_URL, "RTX 4060 Ti 16GB", "gpu")
                 self.assertEqual("MSI RTX 4060 Ti 8GB", crawler_row["name"])
                 self.assertEqual(350000, crawler_row["price"])
-                self.assertNotIn("block", crawler_row)
-                self.assertNotIn("node", crawler_row)
         matching = [(row.name, row.price) for row in read_danawa_page(html, SEARCH_URL).products
-                    if metadata.compatible_price_name("RTX 4060 Ti 16GB", row.name)]
+                    if compatible_price_name("RTX 4060 Ti 16GB", row.name)]
         self.assertEqual([("MSI RTX 4060 Ti 16GB", 450000)], matching)
 
     def test_untyped_soup_fallback_keeps_the_page_price(self):
@@ -133,11 +131,12 @@ class AdapterContractTests(unittest.TestCase):
         for raw, expected in [("999원", None), ("1,000원", 1000), ("₩ 123,456", 123456), ("", None)]:
             with self.subTest(raw=raw):
                 self.assertEqual(expected, crawler.parse_price_value(raw))
-                self.assertEqual(expected, metadata.parse_price_value(raw))
+                self.assertEqual(expected, product_parsing.parse_price_value(raw))
 
     def test_model_tokens_keep_the_adapters_distinct_preprocessing(self):
         self.assertEqual({"i512400fprocessor"}, crawler.product_model_tokens("i5-12400Fprocessor"))
-        self.assertEqual({"i512400f", "12400f"}, metadata.model_tokens("i5-12400Fprocessor"))
+        name = product_parsing.canonical_name("i5-12400Fprocessor")
+        self.assertEqual({"i512400f", "12400f"}, product_parsing.model_tokens_from_text(name))
 
 
 if __name__ == "__main__":

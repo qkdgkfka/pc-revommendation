@@ -1,7 +1,8 @@
+import json
 import unittest
 
 import services as server
-from steam_hardware import gpu_key, steam_gpu_share
+from steam_hardware import gpu_key, SNAPSHOT_PATH
 
 
 def plan(name, perf, score=1, price=1_000_000, fps=60, budget=1_000_000):
@@ -9,7 +10,8 @@ def plan(name, perf, score=1, price=1_000_000, fps=60, budget=1_000_000):
         "parts": {"gpu": {"id": name, "name": name, "price": price, "perf_1080": perf, "perf_1440": perf}},
         "totalPrice": price, "budget_max": budget,
         "fps": {"fps_by_option": {"high": fps}},
-        "debug": {"candidate_score": score, "power_score": perf},
+        "debug": {"candidate_score": score, "ordering_metrics": {
+            "gpu": perf, "cpu": 0, "fps": fps, "low1": 0, "power": perf, "work": 0}},
     }
 
 
@@ -70,8 +72,9 @@ class TierOrderingTests(unittest.TestCase):
 
     def test_steam_laptop_rows_do_not_count_as_desktop_gpu_popularity(self):
         self.assertEqual("", gpu_key("NVIDIA GeForce RTX 4060 Laptop GPU"))
-        self.assertGreater(steam_gpu_share("RTX 3060"), 0)
-        self.assertGreater(steam_gpu_share("RTX 4060"), 0)
+        cards = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))["cards"]
+        for name in ("RTX 3060", "RTX 4060"):
+            self.assertGreater(cards[gpu_key(name)]["share_percent"], 0)
 
 
 if __name__ == "__main__":

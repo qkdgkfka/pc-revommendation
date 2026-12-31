@@ -1,15 +1,15 @@
 import unittest
 from unittest.mock import patch
 
-import game_benchmarks as benchmarks
-from pcbuilder import games
 from test_empirical_fps import observation
+
+from pcbuilder.performance import game_benchmarks as benchmarks, games, measurements
 
 
 class BenchmarkIndexPerformanceTests(unittest.TestCase):
     def setUp(self):
-        benchmarks.clear_caches()
-        self.addCleanup(benchmarks.clear_caches)
+        measurements.clear_caches()
+        self.addCleanup(measurements.clear_caches)
         self.catalogs = {
             'gpu': [dict(id='small', name='small', perf_1080=50)],
             'cpu': [dict(id='fast', perf=100)],
@@ -24,11 +24,11 @@ class BenchmarkIndexPerformanceTests(unittest.TestCase):
     def test_average_and_low_indexes_are_reused_together(self):
         rows = (observation('small', 100, low=40),)
         first = self.estimate(rows)
-        misses = benchmarks._measurement_index.cache_info().misses
+        misses = measurements._measurement_index.cache_info().misses
         self.assertEqual((100, 40), first[:2])
         for _ in range(3):
             self.assertEqual(first, self.estimate(rows))
-        self.assertEqual(misses, benchmarks._measurement_index.cache_info().misses,
+        self.assertEqual(misses, measurements._measurement_index.cache_info().misses,
                          'Average and 1% Low lookups must not evict each other')
 
     def test_replaced_snapshot_refreshes_both_indexes(self):
@@ -42,7 +42,7 @@ class BenchmarkIndexPerformanceTests(unittest.TestCase):
         rows = [observation('small', 100, low=40)]
         self.assertEqual((100, 40), self.estimate(rows)[:2])
         rows[0] = observation('small', 125, low=70)
-        benchmarks.clear_caches()
+        measurements.clear_caches()
         self.assertEqual((125, 70), self.estimate(rows)[:2])
 
 

@@ -1,0 +1,199 @@
+/* The bars of frame rates and of work: `chart-` beside the build, `fb-` and `wb-` in the narrow cards of recommendations. */
+.chart-wrap {
+  margin-top: 4px;
+}
+.chart-context {
+  margin: 0 0 10px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-md);
+  font-weight: 600;
+}
+.chart-note {
+  margin-top: 6px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  font-weight: 500;
+  line-height: 1.6;
+}
+.ai-workspace .chart-note {
+  font-size: var(--pc-text-xs);
+}
+.fps-hdr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.fps-title,
+.work-hdr {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  font-weight: 650;
+}
+.work-hdr {
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+.fps-tag {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 450;
+}
+
+.chart-row,
+.fb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.fb-row {
+  gap: 7px;
+}
+.chart-lbl {
+  flex-shrink: 0;
+  width: 50px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+.fb-lbl {
+  flex-shrink: 0;
+  width: 25px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 500;
+}
+.chart-val {
+  flex-shrink: 0;
+  width: 72px;
+  padding-left: 4px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fb-val {
+  flex-shrink: 0;
+  width: 45px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 550;
+  text-align: right;
+}
+.chart-bg,
+.fb-bg,
+.wb-bg {
+  flex: 1;
+  height: 15px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pc-line);
+}
+.fb-bg,
+.wb-bg {
+  height: 7px;
+  background: var(--pc-soft);
+}
+.chart-fill,
+.fb-fill,
+.wb-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pc-blue);
+  transition: width 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.fb-fill {
+  background: #8cadd3;
+  transition: width 0.6s;
+}
+.work-great {
+  background: var(--pc-success);
+}
+.work-ok {
+  background: var(--pc-warning);
+}
+.work-poor {
+  background: var(--pc-danger);
+}
+
+.work-chart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(40px, 1fr) 34px;
+}
+.wb-row {
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.work-chart-row .chart-lbl,
+.wb-lbl {
+  width: auto;
+  min-width: 0;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.wb-lbl {
+  overflow: hidden;
+  font-weight: 500;
+}
+.work-chart-row.is-selected :is(.chart-lbl, .wb-lbl) {
+  color: var(--pc-ink);
+  font-weight: 700;
+}
+.work-chart-row .chart-bg {
+  height: 8px;
+}
+.work-chart-row .chart-val,
+.wb-val {
+  width: auto;
+  padding: 0;
+  font-size: var(--pc-text-xs);
+  font-weight: 650;
+  text-align: right;
+}
+.work-chart-row .excellent {
+  color: var(--pc-success);
+}
+.work-chart-row .good {
+  color: var(--pc-blue);
+}
+.work-chart-row .normal {
+  color: var(--pc-warning);
+}
+.work-chart-row :is(.poor, .bad) {
+  color: var(--pc-danger);
+}
+
+.graphics-details {
+  min-width: 0;
+  margin-top: 14px;
+}
+.graphics-toggle {
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-blue);
+  color: #fff;
+  font-size: var(--pc-text-sm);
+  font-weight: 650;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.graphics-toggle:hover {
+  background: var(--pc-blue-hover);
+}
+.graphics-toggle:focus-visible {
+  outline-color: var(--pc-blue);
+  outline-offset: 2px;
+}

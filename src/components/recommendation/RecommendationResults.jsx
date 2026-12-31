@@ -2,10 +2,12 @@ import React, { lazy, Suspense, useEffect } from "react";
 import { useApp } from "../../state/context.jsx";
 import { Icon } from "../Controls.jsx";
 import RecommendationProgress from "./RecommendationProgress.jsx";
+
 const loadRecommendationCard = () => import("./RecommendationCard.jsx");
 const RecommendationCard = lazy(loadRecommendationCard);
 
 const TIERS = ["low", "mid", "high"];
+
 function Placeholder() {
   return (
     <div className="ai-empty" id="placeholder">
@@ -24,6 +26,7 @@ function Placeholder() {
     </div>
   );
 }
+
 function LoadingResults() {
   return (
     <div className="cards ai-cards" aria-hidden="true">
@@ -43,6 +46,7 @@ function LoadingResults() {
     </div>
   );
 }
+
 export default function RecommendationResults() {
   const { state, store } = useApp(["recommendation", "lastRecommendation"]);
   const { loading, error, kind } = state.recommendation;
@@ -50,6 +54,12 @@ export default function RecommendationResults() {
   useEffect(() => {
     if (loading) void loadRecommendationCard().catch(() => {});
   }, [loading]);
+  useEffect(() => {
+    const parts = TIERS.flatMap((tier) =>
+      Object.entries(recommendation?.results?.[tier]?.parts || {}),
+    );
+    void store.loadPriceHistory(parts.map(([type, part]) => ({ type, part })));
+  }, [store, recommendation]);
   return (
     <section
       className="ai-results ui-panel"

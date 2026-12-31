@@ -1,8 +1,8 @@
-import json
 from pathlib import Path
 import tempfile
 import unittest
-from game_database import save_snapshot, load_snapshot, save_predictions, read_prediction
+
+from pcbuilder.performance.game_database import load_snapshot, read_prediction, save_predictions, save_snapshot
 
 class GameDatabaseTests(unittest.TestCase):
     def test_snapshot_roundtrip_and_pending_separation(self):

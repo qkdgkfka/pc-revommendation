@@ -3,7 +3,7 @@ import unittest
 
 from backend_patch import patch_backend, patch_saved_products
 import crawl_data as crawler
-from retailer_pages import read_danawa_page
+from pcbuilder.shops.retailer_pages import read_danawa_page
 import services as server
 
 SEARCH_URL = "https://prod.danawa.com/"

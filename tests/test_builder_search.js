@@ -264,7 +264,6 @@ test("server facets drive non-GPU filters and every page keeps the composed quer
     c.productMatchesFilters("mb", { specs: { socket: "AM4" } }),
     false,
   );
-  assert.equal(c.expandedBuilderCatalog("mb"), false);
   const previous = c.builderSearchKey("mb");
   c.st.builderFilters.mb.socket = ["AM4"];
   assert.notEqual(previous, c.builderSearchKey("mb"));

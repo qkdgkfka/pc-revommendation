@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useRef } from "react";
+import { partUrl } from "../domain/urls.js";
+import { useBrowserLayoutEffect } from "./motion/motion.js";
 
-const h = React.createElement;
-const icons = {
+const ICONS = {
   cpu: "M8 8h8v8H8z M5 9H2m3 6H2m20-6h-3m3 6h-3M9 5V2m6 3V2M9 22v-3m6 3v-3 M5 5h14v14H5z",
   mb: "M5 3h14v18H5z M8 6h5v5H8z M8 15h8m-8 3h8m0-12v5",
   gpu: "M3 6h18v12H3z M7 18v3m4-3v3 M8 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M17 9v6",
@@ -16,29 +17,46 @@ const icons = {
   down: "M5 9l7 7 7-7",
   check: "M5 12l4 4L19 6",
   reset: "M3 10a9 9 0 1 1 1 8 M3 3v7h7",
+  trend: "M3 17l6-6 4 4 8-9 M15 6h6v6",
+  link: "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
+  wait: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7v5l3 3",
+  equal: "M5 9h14 M5 15h14",
+  up: "M12 20V5 M6 11l6-6 6 6",
 };
+
 export function Icon({ name, size = 20 }) {
-  return h(
-    "svg",
-    {
-      width: size,
-      height: size,
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: 1.7,
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      "aria-hidden": true,
-    },
-    h("path", { d: icons[name] || icons.cpu }),
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d={ICONS[name] || ICONS.cpu} />
+    </svg>
   );
 }
-export function Button({ children, onClick, className = "", ...props }) {
-  return h(
-    "button",
-    { type: "button", className: "pc-button " + className, onClick, ...props },
-    children,
+
+export function Button({ className = "", ...props }) {
+  return (
+    <button type="button" className={`pc-button ${className}`} {...props} />
+  );
+}
+
+/** A link to the page of a part at its shop, which opens beside the app. */
+export function ShopLink({ part, ...props }) {
+  return (
+    <a
+      href={partUrl(part)}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...props}
+    />
   );
 }
 
@@ -58,8 +76,40 @@ export function SegmentedControl({
   onChange,
   className = "",
 }) {
+  const group = useRef(null);
+  const mark = useRef(null);
+  const place = () => {
+    const chosen = group.current.querySelector('[aria-pressed="true"]');
+    mark.current.hidden = !chosen;
+    if (!chosen) return;
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = chosen;
+    mark.current.style.translate = `${offsetLeft}px ${offsetTop}px`;
+    mark.current.style.width = offsetWidth + "px";
+    mark.current.style.height = offsetHeight + "px";
+  };
+  useBrowserLayoutEffect(place, [value, options.length]);
+  // The mark slides to another option, but follows a change of size at once.
+  useBrowserLayoutEffect(() => {
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      group.current.classList.remove("is-placed");
+      place();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        group.current?.classList.add("is-placed"),
+      );
+    });
+    group.current
+      .querySelectorAll("button")
+      .forEach((button) => observer.observe(button));
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [options.length]);
   return (
     <div
+      ref={group}
       className={`ui-segmented ${className}`}
       role="group"
       aria-label={label}
@@ -74,6 +124,7 @@ export function SegmentedControl({
           {option.label}
         </Button>
       ))}
+      <span ref={mark} className="motion-segment" aria-hidden="true" />
     </div>
   );
 }

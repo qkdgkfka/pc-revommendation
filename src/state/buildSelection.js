@@ -1,10 +1,15 @@
+import { withPartType } from "../domain/parts.js";
 import {
-  withPartType,
-  priceProvenance,
   effectivePrice,
-  applyPriceObservation,
-} from "../domain/products.js";
+  priceProvenance,
+  withPriceObservation,
+} from "../domain/prices.js";
 import { runRequest } from "./requests.js";
+
+const KNOWN_PRICES = ["verified", "cached", "stale"];
+const FPS_PARTS = ["cpu", "gpu", "ram"];
+
+/** The parts of the visitor's own build. */
 export function createBuildSelection({
   getState,
   publish,
@@ -12,80 +17,80 @@ export function createBuildSelection({
   requests,
   json,
   cancelFps,
-  timeout,
+  timeout = 20000,
 }) {
+  const pin = (pinned, type, part) => ({
+    ...pinned,
+    [type]: { ...pinned[type], [part.id]: part },
+  });
+
+  function change(type, part) {
+    if (FPS_PARTS.includes(type)) cancelFps();
+    requests.cancel("prices");
+    const { selected, pinned } = getState();
+    publish({
+      selected: { ...selected, [type]: part },
+      ...(part && { pinned: pin(pinned, type, part) }),
+    });
+    void refreshSelectedPrices();
+  }
+
   function selectProduct(type, partOrId) {
     const part =
       typeof partOrId === "string"
         ? domain().findPartById(type, partOrId)
         : withPartType([partOrId], type)[0];
-    if (!part) return;
-    if (["cpu", "gpu", "ram"].includes(type)) cancelFps();
-    requests.cancel("prices");
-    publish({
-      selected: { ...getState().selected, [type]: part },
-      pinned: {
-        ...getState().pinned,
-        [type]: { ...(getState().pinned[type] || {}), [part.id]: part },
-      },
-    });
-    void refreshSelectedPrices();
+    if (part) change(type, part);
   }
-  function clearProduct(type) {
-    if (["cpu", "gpu", "ram"].includes(type)) cancelFps();
-    requests.cancel("prices");
-    publish({ selected: { ...getState().selected, [type]: null } });
-    void refreshSelectedPrices();
-  }
+
+  const clearProduct = (type) => change(type, null);
+
   function clearBuild() {
     cancelFps();
     requests.cancel("prices");
     publish({ selected: {} });
   }
+
+  /** Look up the prices of the selected parts that no shop has confirmed. */
   function refreshSelectedPrices() {
-    const wanted = Object.entries(getState().selected)
+    const { selected, csGpuMakers, productSource } = getState();
+    const items = Object.entries(selected)
       .filter(
         ([, part]) =>
           part &&
-          !["verified", "cached", "stale"].includes(
-            priceProvenance(part).status,
-          ) &&
+          !KNOWN_PRICES.includes(priceProvenance(part).status) &&
           effectivePrice(part) !== 0,
       )
-      .map(([type, p]) => ({
-        id: p.id,
+      .map(([type, part]) => ({
+        id: part.id,
         type,
-        name: p.name,
-        base_price: p.base_price ?? p.price ?? null,
+        name: part.name,
+        base_price: part.base_price ?? part.price ?? null,
       }));
-    if (!wanted.length) return Promise.resolve();
-    const payload = {
-      items: wanted,
-      gpu_brands: getState().csGpuMakers,
-      source: getState().productSource,
-    };
+    if (!items.length) return Promise.resolve();
+    const payload = { items, gpu_brands: csGpuMakers, source: productSource };
     const entry = requests.start(
       "prices",
       JSON.stringify(payload),
       (signal) => json("/api/price-lookup", signal, payload),
-      timeout ?? 20000,
+      timeout,
     );
     return runRequest(entry, {
       onSuccess: (data) => {
-        const selected = { ...getState().selected },
-          pinned = { ...getState().pinned };
+        const selected = { ...getState().selected };
+        let { pinned } = getState();
         for (const result of data.results || []) {
           const type = Object.keys(selected).find(
             (key) => selected[key]?.id === result.id,
           );
           if (!type) continue;
-          const part = applyPriceObservation({ ...selected[type] }, result);
-          selected[type] = part;
-          pinned[type] = { ...(pinned[type] || {}), [part.id]: part };
+          selected[type] = withPriceObservation(selected[type], result);
+          pinned = pin(pinned, type, selected[type]);
         }
         publish({ selected, pinned });
       },
     });
   }
+
   return { selectProduct, clearProduct, clearBuild, refreshSelectedPrices };
 }

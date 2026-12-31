@@ -9,18 +9,18 @@
   },
   "db_summary": {
     "loaded": true,
-    "components": 254,
-    "prices": 1115,
+    "components": 266,
+    "prices": 1217,
     "benchmarks": 144,
     "by_type": {
       "CASE": 2,
       "CPU": 58,
-      "GPU": 121,
+      "GPU": 129,
       "HDD": 1,
       "MB": 23,
       "PSU": 13,
-      "RAM": 16,
-      "STORAGE": 20
+      "RAM": 17,
+      "STORAGE": 23
     }
   },
   "benchmark_summary": {

@@ -23,7 +23,7 @@
 - The FPS Review: RTX 5070 FE 기본 클럭 + 9800X3D, 1440p. 앨런 웨이크 2 High 기본 73.6 / DLSS Quality 108.2, 원정대 33 Epic 기본 47.6 / DLSS Quality 74 FPS. 기본·업스케일링을 별도 행에 저장합니다.
 - 이미지 차트의 값은 사람이 검토한 차트 해시와 연결합니다. 차트가 바뀌면 자동으로 추측하지 않고 재검토 대상으로 오류를 기록합니다.
 - Cyberpunk의 이 리뷰 본문과 차트 숫자가 일치하지 않아 새 측정값으로 가져오지 않았습니다.
-- 원신·엘든 링의 기존 게임 자체 60 FPS 제한을 유지합니다. 조건이 빠진 그래프, 불분명한 GPU 변형/오타는 실측 근거로 사용하지 않습니다.
+- 원신·엘든 링·붕괴: 스타레일은 60 FPS, 이환은 120 FPS인 게임 자체 제한을 지킵니다. 조건이 빠진 그래프, 불분명한 GPU 변형/오타는 실측 근거로 사용하지 않습니다.
 
 ## DLSS·프레임 생성
 양쪽 FPS 영역에 React 18 disclosure를 추가했습니다. 기본은 닫힘이며, 상세 DOM은 열 때만 생성됩니다.
@@ -53,10 +53,10 @@ SELECT conditions, scenarios, calculated_at FROM game_predictions ORDER BY calcu
 ```
 
 ## 주요 파일
-수집: `scripts/refresh_game_data.py`, `scripts/reviewed_game_sources.py`, `scripts/refresh_game_icons.py`
-저장: `game_database.py`, `scripts/precompute_game_predictions.py`
-예측: `game_benchmarks.py`, `graphics_estimates.py`, `server_fixed.py`
-UI: `graphics_details.js`, `game_picker.js`, `app.js`, `index.html`, `styles.css`, `server_catalogs.py`
+- 수집: `scripts/refresh_game_data.py`, `scripts/game_sources.py`, `scripts/refresh_game_icons.py`
+- 저장: `pcbuilder/performance/game_database.py`, `scripts/precompute_game_predictions.py`
+- 예측: `pcbuilder/performance/`의 `game_benchmarks.py`, `graphics_estimates.py`, `fps.py`
+- 화면: `src/components/GraphicsDetails.jsx`, `src/components/GamePicker.jsx`, 게임 목록 응답: `pcbuilder/web/catalog.py`
 
 ## 근거 URL
 - https://www.back2gaming.com/review/nvidia-geforce-rtx-5070-founders-edition/
@@ -76,5 +76,5 @@ UI: `graphics_details.js`, `game_picker.js`, `app.js`, `index.html`, `styles.css
 - 기존 datetime.utcnow 사용의 폐기 예정 경고는 남아 있습니다.
 - 상세 브라우저 결과: `artifacts/game-ui-verification.json`.
 
-재실행 가능한 브라우저 점검: `node tests/browser_game_details.cjs` (Playwright 필요).
-`QA_URL`, `QA_OUTPUT`, `CHROME_PATH` 환경변수로 서버·결과 폴더·Chrome 경로를 지정할 수 있습니다.
+재실행 가능한 브라우저 점검: `node tests/rendering.browser.mjs` (Playwright와 Chrome 필요).
+`FRONTEND_URL` 환경변수로 서버 주소를 지정할 수 있습니다.

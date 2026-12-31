@@ -1,29 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { transformSync } from "rolldown/utils";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { render } from "./jsx-support.js";
 
-registerHooks({
-  load(url, context, nextLoad) {
-    if (url.endsWith(".css"))
-      return { format: "module", source: "", shortCircuit: true };
-    if (url.endsWith(".jsx")) {
-      const path = fileURLToPath(url);
-      return {
-        format: "module",
-        source: transformSync(path, readFileSync(path, "utf8"), {
-          jsx: { runtime: "classic" },
-        }).code,
-        shortCircuit: true,
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
 const { FpsChart } = await import("../src/components/Charts.jsx");
 const { default: Results } =
   await import("../src/components/fps/FpsPredictionResults.jsx");
@@ -41,8 +21,6 @@ const fpsFor = (low, method, extra = {}) => ({
     high: { low1_method: method, ...extra },
   },
 });
-const render = (component, props) =>
-  renderToStaticMarkup(React.createElement(component, props));
 
 test("both shared chart layouts preserve missing lows without detailed evidence", () => {
   const fps = fpsFor(null, "unavailable", {
@@ -78,6 +56,18 @@ test("calculator keeps measured and interpolated values without detailed labels"
   assert.doesNotMatch(interpolated, /1% Low · 실측 기반 추정|43–65 FPS/);
 });
 
+test("the shared chart shows the 1% Low of every graphics option", () => {
+  const fps = {
+    ...fpsFor(61, "interpolated"),
+    low1_by_option: { low: 118, medium: 97, high: 61, ultra: 52 },
+  };
+  const html = render(FpsChart, { fps, game: "Test", resolution: "1440" });
+  for (const text of ["저옵 · 1% Low", "중옵 · 1% Low", "풀옵 · 1% Low"])
+    assert.ok(html.includes(text), text);
+  for (const value of ["118 FPS", "97 FPS", "61 FPS"])
+    assert.ok(html.includes(value), value);
+});
+
 test("unavailable evidence suppresses stale low values in calculator summaries and table", () => {
   const fps = fpsFor(73, "unavailable", {
     low1_unavailable_reason: "검증된 보정 관계가 없습니다.",
@@ -88,7 +78,7 @@ test("unavailable evidence suppresses stale low values in calculator summaries a
   assert.doesNotMatch(html, /73 <small>FPS/);
 });
 
-test("low source and conditions stay hidden while average evidence remains available", () => {
+test("no source is shown for averages, lows, rendering modes or ray tracing", async () => {
   const fps = fpsFor(54, "interpolated", {
     source_url: "https://average.example/review",
     source_title: "Average review",
@@ -98,10 +88,26 @@ test("low source and conditions stay hidden while average evidence remains avail
     low1_reference_preset: "High",
     low1_confidence: "low",
   });
-  const html = render(Results, { fps, resolution: "1440" });
-  assert.match(html, /href="https:\/\/average.example\/review"/);
-  assert.doesNotMatch(html, /href="https:\/\/low.example\/measurement"/);
-  assert.doesNotMatch(html, /Separate low measurement/);
+  const mode = {
+    supported: true,
+    avg_fps: 180,
+    render_fps: 90,
+    low1_fps: 77,
+    generated: true,
+    source_url: "https://mode.example/review",
+    calibration_sources: ["https://mode.example/review"],
+  };
+  fps.graphics_modes = [
+    { ...mode, id: "fg2", label: "FG 2×" },
+    { ...mode, id: "rt", label: "RT", game_supported: true, rt_off_fps: 99 },
+  ];
+  const { default: GraphicsDetails } =
+    await import("../src/components/GraphicsDetails.jsx");
+  const details = render(GraphicsDetails, { fps, id: "details" });
+  assert.match(details, /1% Low 77 FPS/);
+  const html = render(Results, { fps, resolution: "1440" }) + details;
+  assert.doesNotMatch(html, /href=|\.example|출처|원문/);
+  assert.doesNotMatch(html, /Average review|Separate low measurement/);
   assert.doesNotMatch(html, /1% Low 기준 자료|신뢰 수준 낮음|pc-low1-evidence/);
 });
 

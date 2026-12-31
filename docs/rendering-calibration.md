@@ -1,5 +1,7 @@
 # FPS / DLSS / FSR calibration
 
+> Since 2026-12-30 this is the fallback. [Learned models](learned-performance-models.md) come first.
+
 ## Native FPS
 Exact game, GPU, CPU, resolution and preset observations retain their original FPS.
 For GPUs missing from a game chart, interpolate log(FPS) between the two measured

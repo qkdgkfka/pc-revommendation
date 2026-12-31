@@ -57,4 +57,4 @@
 
 새 게임 24개의 프로필은 **미실측 부하 모델**이다. 선정 근거나 공식 스토어 이미지를 FPS 측정 근거로 사용하지 않는다. 공유 예측 엔진에서 `model_estimate`, 낮은 신뢰도, ±40% 모델 허용 범위를 표시한다. 이 범위는 통계적 신뢰구간이 아니다. 검증된 동일 조건 측정치가 추가되면 실측 기반 경로가 우선한다.
 
-게임 정의·별칭·선정 근거는 `game_catalog_additions.py`, 이미지 출처는 `data/game_icons.json`에 보관한다. 서버 목록을 변경하면 `python3 scripts/sync_game_options.py`로 오프라인 선택 목록도 동기화한다.
+게임 정의·별칭·선정 근거는 `pcbuilder/catalogs/game_catalog_additions.py`, 이미지 출처는 `data/game_icons.json`에 보관한다. 서버 목록을 변경하면 `python3 scripts/sync_game_options.py`로 오프라인 선택 목록도 동기화한다.

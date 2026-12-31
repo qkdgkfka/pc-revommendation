@@ -73,7 +73,7 @@ class VerifiedLowCrawlerTests(unittest.TestCase):
                 self.crawler.parse_source(self.html.replace(before, after), self.csv, 'now')
 
     def test_refresh_preserves_other_sources_and_is_idempotent_with_raw_evidence(self):
-        from game_database import load_snapshot
+        from pcbuilder.performance.game_database import load_snapshot
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); snapshot = root / 'snapshot.json'; db = root / 'test.db'
             untouched = {'source_url': 'https://other.example/review', 'game': 'other', 'avg_fps': 55}
