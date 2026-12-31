@@ -67,7 +67,7 @@ def _saved_chipsets(kind: str, _rows: Iterable[Row]) -> Dict[str, Set[str]]:
 
 def facets_with_saved(kind: str, products: Iterable[Row], selected: Optional[Dict[str, List[str]]] = None) -> List[Row]:
     """Count the filter options of the given and the saved products, each product once."""
-    rows = {row.get('id'): row for row in (*_prepared(kind), *products)}
+    rows = {row.get('id'): row for row in (*_listable(kind), *products)}
     return product_facets(kind, rows.values(), selected)
 
 
@@ -164,7 +164,7 @@ class ProductSearch:
         return ((not self.series or card.get('series') == self.series)
                 and (not self.model_key or gpu_exact_model_key(card.get('chipset')) == self.model_key)
                 and (not self.makers or card.get('manufacturer') in self.makers)
-                and (not self.vendors or card.get('vendor', '').lower() in self.vendors)
+                and (not self.vendors or str(item.get('vendor') or '').lower() in self.vendors)
                 and (not self.vrams or safe_int(item.get('vram')) in self.vrams))
 
     def saved(self) -> List[Row]:

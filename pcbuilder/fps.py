@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-import copy
+import math
 import threading
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -15,20 +15,21 @@ from graphics_estimates import graphics_scenarios
 from product_metadata import clean_visible_text, normalize_text, safe_float, safe_int
 import ray_tracing_estimates
 import rendering_calibration
+import rendering_model
 from server_catalogs import CATALOGS
 
-from . import utils
+from . import frame_rate_model, utils
 from .cache import MemoryCache
 from .fps_model import PRESETS, modelled_estimate
 from .games import (
     DEFAULT_GAME,
+    display_target,
     fps_profile,
-    game_frame_cap,
+    frame_cap,
     game_genre_for_id,
     game_profile,
     low1_ratio_for_genres,
     normalized_game_key,
-    target_fps_for_game,
 )
 from .plan_value import value_label, value_metrics
 from .revisions import database_stamp, file_stamp, fingerprint
@@ -90,12 +91,16 @@ def _game_key(game: Any) -> str:
     return known[game]
 
 
+_MANY_MEASUREMENTS = 30  # Of other reviews, before they outvote one.
+
+
 def data_revision() -> Tuple[Any, ...]:
     """Identify the data that estimates are based on, and forget what was read from replaced files."""
     global _loaded_revision
     revision = (
         database_stamp(),
         *map(file_stamp, (game_benchmarks.SNAPSHOT_PATH, game_database.DB_PATH, f'{game_database.DB_PATH}-wal',
+                          frame_rate_model.MODEL_PATH, rendering_model.MODEL_PATH,
                           rendering_calibration.CALIBRATION_PATH, ray_tracing_estimates.RT_DATA_PATH)))
     if revision != _loaded_revision:
         with _inputs_lock:
@@ -107,6 +112,8 @@ def data_revision() -> Tuple[Any, ...]:
 
 def _forget_loaded_data() -> None:
     game_benchmarks.clear_caches()
+    frame_rate_model.clear_caches()
+    rendering_model.clear_caches()
     for load in (graphics_estimates.graphics_measurements, graphics_estimates.feature_support,
                  rendering_calibration.calibration_data, ray_tracing_estimates.rt_data):
         clear = getattr(load, 'cache_clear', None)
@@ -117,6 +124,12 @@ def _forget_loaded_data() -> None:
 def find_catalog_part(part_type: str, part_id: Any) -> Optional[Part]:
     key = normalize_text(part_id)
     return next((part for part in CATALOGS.get(part_type, ()) if key and normalize_text(part.get('id')) == key), None)
+
+
+def _reference_part(part_type: str, part: Part) -> Part:
+    """Return the chip that a product of a shop uses: its name and price say nothing about its speed."""
+    reference = part.get('performance_ref_id')
+    return (find_catalog_part(part_type, reference) if reference else None) or part
 
 
 def _memory_specs(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -182,7 +195,14 @@ def estimate_fps_bundle(gpu: Part, cpu: Part, ram: Part, game: str, resolution: 
         (revision, fingerprint(conditions)),
         lambda: _estimate_presets(gpu, cpu, ram, game, resolution, refresh, genres,
                                   ['high'] if high_only else PRESETS), ttl=300)
-    return copy.deepcopy(bundle)
+    return _copied(bundle)
+
+
+def _copied(value: Any) -> Any:
+    """Copy an answer of plain dictionaries and lists, several times faster than `copy.deepcopy`."""
+    if isinstance(value, dict):
+        return {key: _copied(item) for key, item in value.items()}
+    return [_copied(item) for item in value] if isinstance(value, list) else value
 
 
 def _estimate_presets(gpu: Part, cpu: Part, ram: Part, game: str, resolution: str, refresh: int,
@@ -190,16 +210,24 @@ def _estimate_presets(gpu: Part, cpu: Part, ram: Part, game: str, resolution: st
     averages: Dict[str, float] = {}
     lows: Dict[str, Optional[float]] = {}
     evidence: Dict[str, Dict[str, Any]] = {}
+    outlook: Dict[str, Any] = {}
+    chip, processor = _reference_part('gpu', gpu), _reference_part('cpu', cpu)
     for preset in presets:
-        averages[preset], lows[preset], evidence[preset] = _estimate_preset(gpu, cpu, ram, game, resolution, preset)
-    target = target_fps_for_game(refresh, game)
+        averages[preset], lows[preset], evidence[preset] = _estimate_preset(chip, processor, ram, game, resolution, preset)
+        if preset == 'high':
+            outlook = evidence[preset].pop('outlook')
+        else:
+            del evidence[preset]['outlook']
+    cap = frame_cap(game)
+    target = display_target(refresh, cap)
     low1_target = target * low1_ratio_for_genres(genres or [game_profile(game)[0]])
     value = value_metrics(averages['high'], safe_float(gpu.get('price'), 0.0), target, lows['high'], low1_target)
     return {
-        'game': game, 'frame_cap': game_frame_cap(game),
+        'game': game, 'frame_cap': cap,
         'fps_by_option': averages, 'low1_by_option': lows,
         'avg_fps': averages['high'], 'low1_fps': lows['high'],
         'high_setting_avg_fps': averages['high'], 'high_setting_low1_fps': lows['high'],
+        'high_setting_outlook': outlook,
         'hz_coverage': round(utils.clamp(averages['high'] / max(1, refresh), 0.0, 1.6), 3),
         'value_label': value_label(value['score']), 'value_score': value['score'],
         'value_fps_per_1000krw': value['fps_per_1000krw'],
@@ -212,12 +240,25 @@ def _estimate_presets(gpu: Part, cpu: Part, ram: Part, game: str, resolution: st
 def _estimate_preset(gpu: Part, cpu: Part, ram: Part, game: str, resolution: str,
                      preset: str) -> Tuple[float, Optional[float], Dict[str, Any]]:
     """Return the average, the 1% low where one is known, and the evidence for them."""
-    average, low, evidence = (
-        estimate_from_measurements(gpu, cpu, ram, game, resolution, preset, fps_profile(game), CATALOGS)
-        or modelled_estimate(gpu, cpu, ram, game, resolution, preset))
-    cap = game_frame_cap(game)
+    measured = estimate_from_measurements(gpu, cpu, ram, game, resolution, preset, fps_profile(game), CATALOGS)
+    learned = frame_rate_model.predict(game, gpu, cpu, ram, resolution, preset)
+    exact = measured is not None and measured[2]['method'] == 'measured_benchmark'
+    if exact and not _contradicts_other_reviews(measured[0], learned, game):
+        average, low, evidence = measured
+    else:
+        average, low, evidence = (_learned_estimate(learned, ram, game, resolution, measured)
+                                  or measured or modelled_estimate(gpu, cpu, ram, game, resolution, preset))
+        if exact:
+            evidence['notes'].append(f'이 구성의 단일 실측은 {measured[0]:g} FPS지만 다른 실측들과 차이가 커서 통합 추정을 표시합니다')
+    if low is None and learned is not None:
+        low = average * learned.low1 / learned.average
+        evidence.update(_learned_low(low, learned, evidence['confidence']))
+        evidence['notes'] = [*(note for note in evidence['notes'] if '1% Low' not in note), _low_basis(learned)]
+    cap = frame_cap(game)
     evidence['bottleneck'] = estimate_bottleneck(
         gpu, cpu, game, resolution, preset, average, evidence, load_measurements(), CATALOGS, frame_cap=cap)
+    evidence['outlook'] = dict(_outlook(average, low, evidence), processor_limit=learned and learned.processor_limit,
+                               low1_processor_effect=learned and learned.low1_processor_effect)
     if cap:
         average = min(average, cap)
         low = None if low is None else min(low, cap)
@@ -225,6 +266,102 @@ def _estimate_preset(gpu: Part, cpu: Part, ram: Part, game: str, resolution: str
             if evidence.get(field):
                 evidence[field] = {end: round(min(value, cap), 1) for end, value in evidence[field].items()}
     return round(average, 1), None if low is None else round(min(average, max(1.0, low)), 1), evidence
+
+
+def _contradicts_other_reviews(average: float, learned: Optional[frame_rate_model.Prediction], game: str) -> bool:
+    """Tell whether one review is far off what many others found, such as by a harder scene or a mistake.
+
+    Shown beside estimates of similar builds, it would make a weaker part look faster.
+    """
+    if learned is None or abs(math.log(average / learned.average)) <= 1.645 * learned.uncertainty:
+        return False
+    others = learned.measurements - sum(row['game'] == game for row in load_measurements())
+    return others >= _MANY_MEASUREMENTS
+
+
+def _learned_estimate(learned: Optional[frame_rate_model.Prediction], ram: Part, game: str, resolution: str,
+                      nearest: Optional[Tuple[float, Optional[float], Dict[str, Any]]],
+                      ) -> Optional[Tuple[float, Optional[float], Dict[str, Any]]]:
+    """Return what thousands of measurements suggest, described like the nearest review where there is one."""
+    if learned is None:
+        return None
+    capacity = ram_capacity_factor(ram, game)
+    average, low = learned.average * capacity, learned.low1 * capacity
+    known = learned.measurements > 0
+    source = learned.sources[0] if learned.sources else {'title': '', 'url': ''}
+    evidence: Dict[str, Any] = {
+        'source_url': source['url'], 'source_title': source['title'], 'reference_gpu': '', 'reference_cpu': '',
+        **(nearest[2] if nearest else {}),
+        'method': 'benchmark_calibrated' if known or nearest else 'model_estimate',
+        'confidence': 'low' if not known else 'medium' if learned.uncertainty < .16 else 'low',
+        'range': _likely_range(average, learned.uncertainty),
+        'range_method': 'hidden_measurement_error',
+        'learned_measurements': learned.measurements, 'learned_sources': [dict(item) for item in learned.sources],
+        'conditions': f'{resolution}p · Native · RT/프레임 생성 OFF',
+        'bottleneck': {'cpu_fps_ceiling': learned.processor_limit * capacity, 'gpu_fps_ceiling': learned.card_limit * capacity},
+    }
+    if known:
+        evidence['notes'] = [f'이 게임의 실측 {learned.measurements:,}건과 다른 게임의 부품별 실측으로 학습한 추정입니다',
+                             '테스트 장면·패치·드라이버에 따라 실제 FPS가 달라집니다']
+    else:
+        evidence['notes'] = ['해당 게임의 검증된 실측 데이터가 없어 다른 게임에서 학습한 부품 성능과 게임 부하 모델로 추정했습니다']
+        if not nearest:
+            evidence.update(source_url='', source_title='')
+    if not learned.low1_measurements and nearest and nearest[1]:
+        # Keep the relation of the 1% low to the average that the review found.
+        low = average * nearest[1] / nearest[0]
+        evidence['low1_range'] = _likely_range(low, 2 * learned.uncertainty)
+    else:
+        evidence.update(_learned_low(low, learned, evidence['confidence']))
+        evidence['notes'].append(_low_basis(learned))
+    return average, low, evidence
+
+
+def _learned_low(low: float, learned: frame_rate_model.Prediction, confidence: str) -> Dict[str, Any]:
+    known = learned.low1_measurements > 0
+    return {
+        'low1_estimated': True, 'low1_method': 'interpolated' if known else 'cross_game',
+        'low1_confidence': confidence if known and confidence != 'high' else 'medium' if known else 'low',
+        'low1_measurements': learned.low1_measurements,
+        'low1_range': _likely_range(low, learned.low1_uncertainty), 'low1_range_method': 'hidden_measurement_error',
+        'low1_unavailable_reason': ''}
+
+
+def _low_basis(learned: frame_rate_model.Prediction) -> str:
+    if learned.low1_measurements:
+        return f'1% Low는 이 게임의 실측 {learned.low1_measurements:,}건으로 옵션·CPU별 비율을 학습한 추정입니다'
+    return '이 게임의 1% Low 실측이 없어 다른 게임들의 실측에서 학습한 비율로 추정했습니다 · 오차가 클 수 있습니다'
+
+
+def _likely_range(value: float, uncertainty: float) -> Dict[str, float]:
+    """Return the limits that nine of ten hidden measurements stayed within."""
+    allowance = math.exp(1.645 * uncertainty)
+    return {'min': round(value / allowance, 1), 'max': round(value * allowance, 1)}
+
+
+def ram_capacity_factor(ram: Part, game: str) -> float:
+    """Return what too little memory costs. The measurements were made with 32GB or more."""
+    capacity = safe_float(ram.get('gb'), 0.0) or 16.0
+    if capacity <= 8:
+        return .85
+    if capacity < 16:
+        return .94
+    return .98 if capacity < 32 and fps_profile(game).get('ram_hungry') else 1.0
+
+
+def _outlook(average: float, low: Optional[float], evidence: Dict[str, Any]) -> Dict[str, Any]:
+    """Return what the parts deliver before the game limits it, and how far that may be off.
+
+    A recommendation needs both: parts that just reach a frame limit look like
+    parts with plenty in reserve once the limit is applied.
+    """
+    def uncertainty(value: Optional[float], limits: Optional[Dict[str, float]]) -> float:
+        if not value or not limits:
+            return 0.0
+        return round(math.log(max(1.0, value / max(limits['min'], .1))) / 1.645, 4)
+    return {'avg_fps': round(average, 1), 'low1_fps': low, 'uncertainty': uncertainty(average, evidence.get('range')),
+            'low1_uncertainty': uncertainty(low, evidence.get('low1_range')),
+            'cpu_loss': safe_float(evidence['bottleneck'].get('cpu_penalty_pct'), 0.0) / 100.0}
 
 
 def _describe_evidence(evidence: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
@@ -238,7 +375,7 @@ def _describe_evidence(evidence: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         'confidence': high['confidence'], 'option_evidence': evidence,
         'preset_comparable': comparable,
         'preset_comparison_note': ('' if comparable else
-                                   '옵션별 테스트 출처나 환경이 달라 FPS를 직접 비교하기 어려울 수 있습니다.'),
+                                   '옵션별 테스트 환경이 달라 FPS를 직접 비교하기 어려울 수 있습니다.'),
         'fps_range_by_option': {preset: item['range'] for preset, item in evidence.items()},
         'benchmark_source_url': high['source_url'], 'benchmark_source_title': high['source_title'],
         'benchmark_reference_gpu': high['reference_gpu'], 'benchmark_reference_cpu': high['reference_cpu'],

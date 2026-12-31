@@ -50,6 +50,12 @@ export default function RecommendationResults() {
   useEffect(() => {
     if (loading) void loadRecommendationCard().catch(() => {});
   }, [loading]);
+  useEffect(() => {
+    const parts = TIERS.flatMap((tier) =>
+      Object.entries(recommendation?.results?.[tier]?.parts || {}),
+    );
+    void store.loadPriceHistory(parts.map(([type, part]) => ({ type, part })));
+  }, [store, recommendation]);
   return (
     <section
       className="ai-results ui-panel"

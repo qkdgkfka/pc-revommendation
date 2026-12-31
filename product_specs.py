@@ -13,7 +13,17 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Dict, Optional, Pattern, Tuple
 
-from product_metadata import capacity_mb_from_text, gpu_search_metadata, parse_ram_metadata
+from hardware_facts import chipset_in, processor_in
+from product_metadata import (
+    capacity_mb_from_text,
+    gpu_search_metadata,
+    gpu_vendor,
+    infer_cpu_metadata,
+    infer_mb_metadata,
+    infer_psu_watt,
+    parse_ram_metadata,
+)
+from server_catalogs import CPU_CATALOG
 
 logger = logging.getLogger(__name__)
 # Retailer text is untrusted; the patterns below only ever see this much of it.
@@ -32,7 +42,7 @@ BRANDS = {
     'ASUS': r'asus|에이수스|아수스', 'MSI': r'\bmsi\b', 'GIGABYTE': r'gigabyte|기가바이트',
     'ASRock': r'asrock|애즈락', 'BIOSTAR': r'biostar|바이오스타', 'Samsung': r'samsung|삼성',
     'SK hynix': r'sk\s*하이닉스|sk\s*hynix', 'Micron': r'micron|crucial|마이크론',
-    'G.SKILL': r'g[.]?skill|지스킬', 'CORSAIR': r'corsair|커세어', 'TeamGroup': r'teamgroup|팀그룹',
+    'G.SKILL': r'g[.]?skill|지스킬', 'CORSAIR': r'corsair|커세어', 'TeamGroup': r'team\s*group|팀그룹',
     'ESSENCORE': r'essen core|essencore|klevv|클레브', 'Kingston': r'kingston|킹스톤',
     'Western Digital': r'western digital|\bwd\b|웨스턴디지털', 'Seagate': r'seagate|씨게이트',
     'Toshiba': r'toshiba|도시바', 'Synology': r'synology|시놀로지',
@@ -42,12 +52,17 @@ BRANDS = {
     'Transcend': r'transcend|트랜센드', 'KIOXIA': r'kioxia|키오시아', 'SanDisk': r'sandisk|샌디스크',
     'ABKO': r'abko|앱코', 'LIAN LI': r'lian[- ]?li|리안리', 'BIWIN': r'biwin',
     'ZOTAC': r'zotac|조텍', 'PALIT': r'palit|팰릿', 'Lexar': r'lexar|렉사',
+    'Fractal Design': r'fractal\s*design', '1stPlayer': r'1st\s*player', 'PCCOOLER': r'\bpc\s*cooler\b',
+    '몬스타기어': r'몬스타', '프롬 소프트웨어': r'프롬\s*소프트웨어', 'COLORFUL': r'colorful|컬러풀',
+    'HUAWEI': r'huawei|화웨이', 'Advantech': r'advantech|어드밴텍',
 }
 _BRANDS = _compile_choices(**BRANDS)
 _BRAND_BY_KEY = {brand.lower(): brand for brand in BRANDS}
-# Legacy imports sometimes put a chip maker or a chipset in the brand field.
-_CHIP_MAKERS = {'-', 'AMD', 'Intel', 'NVIDIA'}
+# Legacy imports sometimes put a chip maker or a chipset in the brand field; one shop also writes "NVIDA".
+_CHIP_MAKERS = {'-', 'AMD', 'Intel', 'NVIDIA', 'NVIDA'}
 _CHIPSET_NAME = _compile(r'[ABHXZ]\d{3}[EM]?')
+# One shop puts the maker first, in brackets: "[주식회사 투민시스템] ...".
+_BRACKETED_MAKER = re.compile(r'\s*\[\s*(?:주식회사\s*)?([^\]]+?)\s*\]')
 
 # The listing fields that specifications are read from. Prices and photos are
 # left out because they change without changing the product.
@@ -55,7 +70,7 @@ _SOURCE_FIELDS = (
     'product_name', 'name', 'spec_text', 'manufacturer', 'brand', 'socket', 'cpu_socket', 'ram_type', 'type',
     'cores', 'threads', 'gb', 'speed', 'vram', 'chipset', 'gpu_model', 'model', 'series', 'capacity', 'rpm',
     'watt', 'rating', 'efficiency', 'modular', 'form_factor', 'read_speed', 'write_speed', 'color', 'led', 'rgb',
-    'atx_version', 'memory_type', 'voltage', 'cl',
+    'atx_version', 'memory_type', 'voltage', 'cl', 'gpu_cables',
 )
 
 _SPEC_SOCKET = _compile(r'(LGA[ -]*\d{3,4}|AM[345]\+?|sTR5|sTRX4|TR4|FM[12]\+?)(?![a-z0-9])')
@@ -78,6 +93,9 @@ _RYZEN_GENERATION = _compile(r'(?:ryzen|라이젠)\s*[3579][^/]*?\b([35789])\d{3
 _CORES = _compile(r'(?<!\d)(\d+)\s*(?:코어|cores?)\b')
 _THREADS = _compile(r'(?<!\d)(\d+)\s*(?:스레드|threads?)\b')
 
+# "PBP-MTP : 125-253W", "TDP : 65~117W", "PPT: 142W": what the processor is made for, and the most it draws.
+_CPU_WATTS = _compile(r'(PBP-MTP|TDP|PBP|MTP|PPT|설계전력)\s*[:：]?\s*(\d{2,3})\s*W?(?:\s*[-~∼～]\s*(\d{2,3}))?\s*W')
+
 _BOARD_CHIPSET = _compile(r'\b((?:Z|B|H|X|A|TRX|WRX)\d{3}E?)(?=[M\s/(-]|$)')
 # A storage PCIe generation must never be mistaken for an x16 slot.
 _PCIE_X16 = _compile(r'PCIe\s*([345])\.0\s*[x×]16')
@@ -86,6 +104,19 @@ _BOARD_FORMS = (
     ('Mini-ITX', _compile(r'\b(?:mini|M)[- ]?ITX\b')), ('ATX', _compile(r'\bATX\b')),
 )
 
+_MEMORY_SLOTS = _compile(r'DDR[345]\s*(\d)\s*개|메모리\s*슬롯\s*[:：]?\s*(\d)\s*개')
+_MEMORY_LIMIT = _compile(r'(?:메모리[^/]*|DDR[345]\s*\d\s*개\s*,\s*)최대\s*(\d+)\s*(GB|TB)')
+_LAPTOP_MEMORY = _compile(r'DDR[345]\s*노트북용|SO-?DIMM')
+# A slot for a graphics card, whatever its generation: "PCIex16 1개", "PCIex16: 1개", "PCIe5.0 x16".
+_X16_SLOT = _compile(r'PCI[- ]?e\s*(?:[345]\.0)?\s*[x×]\s*16')
+_OTHER_SLOTS = _compile(r'\[확장슬롯\][^/]*PCI[- ]?ex?\s*(?:1|4|8)\s*\d\s*개')
+# Thin boards ("H610T", "H810TM-ITX") run from a laptop adapter and have neither that slot nor a usual power connector.
+_THIN_BOARD = _compile(r'(?<![a-z0-9])[BHQ]\d{3}TM?(?![a-z0-9])|\b19V\s*DC')
+# The first number counts the phases of the cores ("8+2+1페이즈"); of a range ("7~8페이즈") only the lower end is certain.
+_POWER_PHASES = _compile(r'(?<![\d+~∼～])(\d{1,2})(?:\+\d{1,2})*(?:\s*[~∼～]\s*\d{1,2})?\s*페이즈')
+_COOLED_POWER_STAGE = _compile(r'전원부\s*방열판')
+_BIOS_FLASHBACK = _compile(r'BIOS\s*플래시백|(?:BIOS|USB)?\s*(?:FlashBack|Q-?Flash\s*Plus|Flash\s*BIOS\s*Button)')
+
 _GIGABYTES = _compile(r'(?<!\d)(\d+)\s*GB')
 _MEMORY_KIT = _compile(r'(?<!\d)(\d{1,4})\s*GB\s*[x×*]\s*([1-9]\d?)(?!\d)')
 _MODULE_COUNT = _compile(r'램개수\s*[:：]?\s*(\d+)\s*개')
@@ -93,14 +124,22 @@ _COUNT = _compile(r'\b(\d+)\s*개')
 _MEMORY_SPEED = _compile(r'(\d{4,5})\s*(?:MHz|MT/s)')
 _CAS_LATENCY = _compile(r'\bCL\s*(\d{2,3})\b')
 _VOLTAGE = _compile(r'\b(1\.\d{1,2})\s*V\b')
+# Every DDR5 chip corrects errors itself (on-die ECC, "온다이ECC"); that does not make it server memory.
 _MEMORY_USAGE = _compile_choices(
-    Server=r'서버용|server|ECC|RDIMM', Laptop=r'노트북|laptop|SO[- ]?DIMM', Desktop=r'데스크탑|데스크톱|PC용|desktop|UDIMM')
+    Server=r'서버용|server|(?<!온다이)(?<!온다이 )(?<!on-die )ECC|RDIMM', Laptop=r'노트북|laptop|SO[- ]?DIMM',
+    Desktop=r'데스크탑|데스크톱|PC용|desktop|UDIMM')
+_MEMORY_LABEL = _compile(r'(데스크탑용|데스크톱용|노트북용|서버용|PC용)')
+_REGISTERED = _compile(r'(?<![a-z])(?:REG|RDIMM|registered)(?![a-z])')
+# Sellers note which memory Core Ultra 200S (15th generation) cannot use, or only that one.
+_NOT_FOR_CORE_ULTRA = _compile(r'코어\s*울트라\s*미지원|인텔\s*15세대[^/]{0,12}호환\s*불가')
+_ONLY_FOR_CORE_ULTRA = _compile(r'인텔\s*15세대\s*전용|CUDIMM')
 _COLORS = _compile_choices(White='white|화이트', Black='black|블랙', Silver='silver|실버', Red='red|레드')
 _SPEC_COLOR = _compile(r'색상\s*:\s*([^/]+)')
 _NO_LIGHTING = _compile(r'(?:LED|RGB)\s*[:：]?\s*(?:없음|미지원|미포함)|non[- ]?rgb')
 _LIGHTING = _compile(r'\b(?:ARGB|RGB|LED)\b')
 
-_CAPACITY = _compile(r'\b(\d+(?:\.\d+)?)\s*(GB|TB)\b')
+# Not the transfer rate in "SATA3(6Gb/s)".
+_CAPACITY = _compile(r'\b(\d+(?:\.\d+)?)\s*(GB|TB)\b(?!/s)')
 _DRIVE_INCHES = _compile(r'\b(2\.5|3\.5)\s*(?:인치|inch|형|["”])')
 _SAS = _compile(r'\bSAS\b')
 _SATA3 = _compile(r'\bSATA\s*(?:3|III|6)')
@@ -128,8 +167,6 @@ _SPEED_RANGES = (
     (7000, 9999, '7,000–9,999'), (10000, 999999, '10,000 이상'),
 )
 
-_WATTS = _compile(r'\b(\d{3,4})\s*W\b')
-_RATED_WATTS = _compile(r'정격\s*출력\s*[:：]?\s*(\d{3,4})\s*W')
 _WATT_RANGES = (
     (1, 499, '500W 미만'), (500, 599, '500–599W'), (600, 699, '600–699W'), (700, 799, '700–799W'),
     (800, 899, '800–899W'), (900, 999, '900–999W'), (1000, 1299, '1000–1299W'), (1300, 99999, '1300W 이상'),
@@ -141,9 +178,40 @@ _EFFICIENCY_GRADES = _compile_choices(
 _CABLES = _compile_choices(
     Semi='semi|세미', Fixed=r'non[- ]?modular|고정|일체형', Full=r'full[- ]?modular|풀\s*모듈러')
 _ATX_VERSION = _compile(r'ATX\s*(3\.[01]|2\.\d+)')
-_SFX_L = _compile(r'SFX[- ]?L')
-_PSU_FORM = _compile(r'\b(SFX|TFX|ATX)\b')
+# The smaller kinds come first: "M-ATX(SFX)" is a power supply for small cases.
+_PSU_FORMS = _compile_choices(**{
+    'Server': r'서버용|리던던트|redundant|CRPS', 'SFX-L': r'SFX[- ]?L', 'SFX': r'SFX', 'TFX': r'TFX',
+    'Flex-ATX': r'flex[- ]?ATX', 'ATX': r'ATX'})
+_SMALL_PSU_FORMS = tuple((form, pattern) for form, pattern in _PSU_FORMS if form != 'ATX')
+_PSU_KIND = _compile(r'(?:^|/)\s*([^/]{2,14}?)\s*파워\s*(?=/|$)')
 _GPU_CONNECTORS = (('12V-2x6', _compile(r'12V[- ]?2[x×]6')), ('12VHPWR', _compile(r'12VHPWR')))
+# A note about an earlier edition: "PCIe 8핀(6+2) 4개 → 3개로 변경".
+_CHANGE_NOTE = _compile(r'변경|→|⇢|->')
+_CABLE_16 = _compile(r'16\s*핀\s*\(\s*12\s*\+\s*4|16\s*\(\s*12\s*\+\s*4\s*\)\s*핀|12V[- ]?HPWR|12V[- ]?2[x×*]6')
+_CABLE_8 = _compile(r'PCI[- ]?e[^/]*?(?:8\s*핀|6\s*\+\s*2)|6\s*\+\s*2\s*핀?\)?\s*PCI[- ]?e')
+_CABLE_COUNT = _compile(r'(\d{1,2})\s*개|[x×]\s*(\d)(?!\d)')
+
+# Boards that fit a case, largest first: "지원보드규격 : E-ATX , ATX (후면커넥터) , ITX" or "/ 표준-ATX / Micro-ATX /".
+_CASE_BOARDS = _compile_choices(**{
+    'E-ATX': r'(?:E|Extended)-?ATX', 'ATX': r'(?:표준-?)?ATX', 'M-ATX': r'(?:M|Micro)-?ATX',
+    'Mini-ITX': r'(?:(?:M|Mini|미니|표준)[ -]?)?ITX'})
+_CASE_LABEL_OR_NOTE = re.compile(r'^[^:]*:|\([^()]*\)')
+_CASE_SIZE = _compile(r'(빅타워|미들타워|미니타워)')
+
+_LICENSES = _compile_choices(**{
+    '처음사용자용': r'처음\s*사용자용|\bFPP\b', 'DSP(COEM)': r'\b(?:DSP|COEM)\b', 'PKC': r'\bPKC\b', 'ESD': r'\bESD\b',
+    '라이선스': r'라이[선센]스|\b(?:MLP|GGWA)\b'})
+
+# What a graphics card needs: "전원 포트 : 16핀(12V2x6) x1", "8Pin x2", "파워커넥터 1 X 16 - pin".
+_INPUT_LABEL = _compile(r'전원\s*포트|파워\s*커넥터|보조\s*전원|^\s*전원\s*\d')
+_INPUT = _compile(r'(?<![+\d])(16|8|6)\s*-?\s*(?:핀|pin)(?:\s*\([^)]*\))?\s*(?:[x×]\s*(\d)|(\d)\s*개)?')
+_INPUT_REVERSED = _compile(r'(\d)\s*[x×]\s*(16|8|6)\s*-?\s*(?:핀|pin)')
+_BARE_INPUT = _compile(r'^\s*(?:16|8|6)\s*-?\s*(?:핀|pin)\b.{0,24}$')
+_BOARD_WATT = _compile(r'(?:사용|소비)\s*전력\s*[:：]?\s*(?:최대)?\s*(\d{2,3}|1,?\d{3})(?:\.\d+)?\s*W|\bT[GB]P\s*[:：]?\s*(\d{2,3})\s*W')
+# "정격파워 750W 이상", "권장파워 850W", and "/ 850W /", which one shop writes for the same.
+_SYSTEM_WATT = _compile(r'(?:정격|권장)\s*(?:파워|전원|PSU)\s*[:：]?\s*(\d{3,4})\s*W|recommended\s*PSU\s*[:：]?\s*(\d{3,4})\s*W'
+                        r'|(?:^|/)\s*(\d{3,4})\s*W\s*이상\s*(?=/|$)|(?:^|/)\s*([4-9]\d{2}|1\d{3})\s*W\s*(?=/|$)')
+_EXTERNAL_GPU = _compile(r'외부\s*AC\s*전원|\bAI\s*BOX\b|\beGPU\b|gaming\s*box|외장\s*(?:그래픽\s*)?(?:박스|독|도킹)')
 
 
 @dataclass(frozen=True)
@@ -225,7 +293,8 @@ def _manufacturer(listing: _Listing) -> str:
     known = _choose(_BRANDS, f'{stated} {listing.name}')
     if known:
         return known
-    candidate = (stated or listing.field('brand')).strip('[] ')
+    bracketed = _BRACKETED_MAKER.match(listing.name)
+    candidate = (stated or (bracketed.group(1) if bracketed else listing.field('brand'))).strip('[] ')
     return '' if candidate in _CHIP_MAKERS or _CHIPSET_NAME.fullmatch(candidate) else candidate
 
 
@@ -272,8 +341,20 @@ def _cpu_generation(listing: _Listing) -> str:
     return f'Ryzen {ryzen}000' if ryzen else ''
 
 
+def _cpu_watts(spec: str) -> Dict[str, int]:
+    base, most = [], []
+    for label, low, high in _CPU_WATTS.findall(spec):
+        label = label.upper()
+        if label not in ('PPT', 'MTP') or high:
+            base.append(int(low))
+        if label in ('PPT', 'MTP') or high:
+            most.append(int(high or low))
+    return {'tdp': base[0] if base else 0, 'max_watt': max(most, default=0)}
+
+
 def _cpu_specs(listing: _Listing, common) -> Dict[str, Any]:
     return {
+        **_cpu_watts(listing.spec),
         'platform': _platform(listing, common['socket']),
         'cpu_family': _cpu_family(listing.name),
         'generation': _cpu_generation(listing),
@@ -282,25 +363,79 @@ def _cpu_specs(listing: _Listing, common) -> Dict[str, Any]:
     }
 
 
+def _memory_limit(listing: _Listing) -> int:
+    limits = [int(amount) * (1024 if unit.upper() == 'TB' else 1) for amount, unit in _MEMORY_LIMIT.findall(listing.spec)]
+    return max(limits, default=0)
+
+
 def _motherboard_specs(listing: _Listing, common) -> Dict[str, Any]:
-    slot = _first(_PCIE_X16, listing.text)
+    text = listing.text
+    slot = _first(_PCIE_X16, text)
+    slots = _MEMORY_SLOTS.search(listing.spec)
+    # Apart from that, only a list of slots tells that there is none for a graphics card.
+    no_slot = not _X16_SLOT.search(text) and (_THIN_BOARD.search(text) or _OTHER_SLOTS.search(listing.spec))
     return {
         'platform': _platform(listing, common['socket']),
-        'chipset': listing.field('chipset') or _first(_BOARD_CHIPSET, listing.text),
-        'form_factor': _choose(_BOARD_FORMS, listing.field('form_factor') + ' / ' + listing.text),
+        'chipset': listing.field('chipset') or chipset_in(listing.name) or _first(_BOARD_CHIPSET, text),
+        'form_factor': _choose(_BOARD_FORMS, listing.field('form_factor') + ' / ' + text),
         'pcie_x16': f'PCIe {slot}.0 x16' if slot else '',
+        'graphics_slot': 'no' if no_slot else '',
+        'memory_slots': (slots[1] or slots[2]) if slots else '',
+        'max_memory_gb': _memory_limit(listing),
+        'module': 'SO-DIMM' if _LAPTOP_MEMORY.search(text) else '',
+        'power_phases': _first(_POWER_PHASES, listing.spec),
+        'cooled_power_stage': 'yes' if _COOLED_POWER_STAGE.search(listing.spec) else '',
+        'bios_flashback': 'yes' if _BIOS_FLASHBACK.search(text) else '',
     }
+
+
+def _power_inputs(listing: _Listing) -> str:
+    """Return the power connectors of a graphics card, such as '16핀 x1' or '6핀 x1 + 8핀 x1'."""
+    if _EXTERNAL_GPU.search(listing.text):
+        return '외부 전원'
+    for part in listing.spec.split('/'):
+        labelled = _INPUT_LABEL.search(part)
+        if not labelled and not _BARE_INPUT.match(part) or ' to ' in part:
+            continue
+        if labelled and '없음' in part:
+            return '없음'
+        found = ([(pins, count) for count, pins in _INPUT_REVERSED.findall(part)]
+                 or [(pins, first or second or '1') for pins, first, second in _INPUT.findall(part)])
+        if found:
+            return ' + '.join(f'{pins}핀 x{count}' for pins, count in found)
+    return ''
+
+
+def _supply_connectors(listing: _Listing) -> str:
+    """Return the connectors for graphics cards that a power supply lists, such as '16핀 x1 + 8핀 x3'."""
+    counts: Dict[str, int] = {}
+    for part in listing.spec.split('/'):
+        if _CHANGE_NOTE.search(part):
+            continue
+        pins = '16' if _CABLE_16.search(part) else '8' if _CABLE_8.search(part) else ''
+        if pins and pins not in counts:
+            count = _CABLE_COUNT.search(re.sub(r'\([^)]*\)|12V[- ]?2[x×*]6', ' ', part))
+            counts[pins] = int(count[1] or count[2]) if count else 1
+    return ' + '.join(f'{pins}핀 x{counts[pins]}' for pins in ('16', '8') if pins in counts)
+
+
+def _largest(pattern: Pattern[str], text: str) -> float:
+    return max((number(value) for groups in pattern.findall(text)
+                for value in (groups if isinstance(groups, tuple) else (groups,))), default=0)
 
 
 def _gpu_specs(listing: _Listing, common) -> Dict[str, Any]:
     chip = gpu_search_metadata(listing.fields)
     maker = chip.get('manufacturer')
     return {
-        'gpu_vendor': chip.get('vendor', ''),
+        'gpu_vendor': chip.get('vendor') or gpu_vendor(listing.name, listing.spec),
         'series': chip.get('series', ''),
         'chipset': chip.get('chipset', ''),
         'vram_gb': listing.field('vram') or _first(_GIGABYTES, listing.name),
         'manufacturer': _BRAND_BY_KEY.get(maker, maker.upper()) if maker else common['manufacturer'],
+        'board_watt': _largest(_BOARD_WATT, listing.spec),
+        'system_watt': _largest(_SYSTEM_WATT, listing.spec),
+        'power_input': _power_inputs(listing),
     }
 
 
@@ -328,12 +463,18 @@ def _ram_specs(listing: _Listing, _common) -> Dict[str, Any]:
     named = parse_ram_metadata(listing.name)
     text = listing.text
     capacity = named.get('gb') or listing.field('gb') or _single_capacity(listing.spec)
+    # The label of the shop counts before any word that comes up in the description.
+    usage = _choose(_MEMORY_USAGE, _first(_MEMORY_LABEL, text)) or _choose(_MEMORY_USAGE, text)
+    volts = number(_first(_VOLTAGE, text) or listing.field('voltage'))
     return {
         **_memory_size(listing, capacity),
         'speed': named.get('speed') or _first(_MEMORY_SPEED, text) or listing.field('speed'),
         'cl': _first(_CAS_LATENCY, text) or listing.field('cl'),
-        'voltage': _first(_VOLTAGE, text) or listing.field('voltage'),
-        'usage': _choose(_MEMORY_USAGE, text),
+        'voltage': f'{volts:.2f}' if volts else '',
+        'usage': usage,
+        'module': 'SO-DIMM' if usage == 'Laptop' else 'RDIMM' if _REGISTERED.search(text) else '',
+        'excluded_socket': 'LGA1851' if _NOT_FOR_CORE_ULTRA.search(text) else '',
+        'only_socket': 'LGA1851' if _ONLY_FOR_CORE_ULTRA.search(listing.name) else '',
         'color': _choose(_COLORS, f'{listing.name} {listing.field("color")} {_first(_SPEC_COLOR, listing.spec)}'),
         'led': _lighting(listing),
     }
@@ -344,7 +485,7 @@ def _drive_specs(listing: _Listing) -> Dict[str, Any]:
     inches = _first(_DRIVE_INCHES, text)
     return {
         'capacity_gb': (capacity_mb_from_text(listing.name) or listing.field('capacity')
-                        or _single_capacity(listing.spec)),
+                        or _single_capacity(listing.name) or _single_capacity(listing.spec)),
         'form_factor': inches + '-inch' if inches else '',
         'interface': 'SAS' if _SAS.search(text) else 'SATA III' if _SATA3.search(text) else '',
     }
@@ -391,15 +532,9 @@ def _hdd_specs(listing: _Listing, _common) -> Dict[str, Any]:
     }
 
 
-def _psu_form(text: str) -> str:
-    if '서버용' in text:
-        return 'Server'
-    return 'SFX-L' if _SFX_L.search(text) else _first(_PSU_FORM, text).upper()
-
-
 def _psu_specs(listing: _Listing, _common) -> Dict[str, Any]:
     text = listing.text
-    watts = _first(_WATTS, listing.name) or _first(_RATED_WATTS, listing.spec) or listing.field('watt')
+    watts = infer_psu_watt(listing.name, listing.spec) or listing.field('watt')
     certificate = (_first(_EFFICIENCY, listing.spec) or _first(_EFFICIENCY, listing.name)
                    or listing.field('rating'))
     return {
@@ -407,12 +542,93 @@ def _psu_specs(listing: _Listing, _common) -> Dict[str, Any]:
         'rating': _choose(_EFFICIENCY_GRADES, certificate),
         'modular': _choose(_CABLES, text) or listing.field('modular'),
         'atx_version': _first(_ATX_VERSION, text) or listing.field('atx_version'),
-        'form_factor': _psu_form(text),
+        # "ATX 파워" describes the product; a filter word further down can be wrong.
+        'form_factor': (_choose(_SMALL_PSU_FORMS, listing.name) or _choose(_PSU_FORMS, _first(_PSU_KIND, listing.spec))
+                        or _choose(_PSU_FORMS, text)),
         'connector': tuple(name for name, pattern in _GPU_CONNECTORS if pattern.search(text)),
+        'gpu_cables': _supply_connectors(listing) or listing.field('gpu_cables'),
     }
+
+
+def _case_boards(stated: str) -> Tuple[str, ...]:
+    # "지원파워규격 : 표준-ATX" is the size of the power supply.
+    sizes = {size.strip() for part in stated.split('/') if '파워' not in part
+             for size in _CASE_LABEL_OR_NOTE.sub(' ', part).split(',')}
+    return tuple(board for board, pattern in _CASE_BOARDS if any(pattern.fullmatch(size) for size in sizes))
+
+
+def _case_specs(listing: _Listing, _common) -> Dict[str, Any]:
+    boards = _case_boards(listing.spec or listing.field('form_factor'))
+    return {
+        'boards': boards, 'largest_board': boards[0] if boards else '',
+        'size': _first(_CASE_SIZE, listing.text),
+        # A description lists the colours of all variants; the name has the one that is sold.
+        'color': _choose(_COLORS, listing.name),
+    }
+
+
+def _software_specs(listing: _Listing, _common) -> Dict[str, Any]:
+    # The same holds for the licences of a program.
+    return {'license': _choose(_LICENSES, listing.name)}
 
 
 _READERS = {
     'cpu': _cpu_specs, 'mb': _motherboard_specs, 'gpu': _gpu_specs, 'ram': _ram_specs,
-    'storage': _ssd_specs, 'hdd': _hdd_specs, 'psu': _psu_specs,
+    'storage': _ssd_specs, 'hdd': _hdd_specs, 'psu': _psu_specs, 'case': _case_specs, 'software': _software_specs,
 }
+
+
+_REFERENCE_CPUS = {processor_in(part['name']): part for part in CPU_CATALOG}
+# What a listing takes over from the reference processor with the same performance.
+_FROM_REFERENCE = ('perf', 'socket', 'vendor', 'tdp', 'cores', 'threads')
+_COMPUTED_FROM_REFERENCE = ('performance_ref_id', 'performance_index', 'performance_metric', 'value_per_10000krw')
+
+
+def stated_facts(item: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    """Return the fields that decide which parts fit together, or what was asked for, as the listing states them."""
+    name, spec = item.get('product_name') or item.get('name') or '', item.get('spec_text') or ''
+    if kind == 'gpu':
+        vendor = gpu_vendor(name, spec)
+        return {'vendor': vendor} if vendor else {}
+    specs = normalize_specs({'name': name, 'spec_text': spec}, kind)
+    facts: Dict[str, Any] = {}
+    if kind == 'psu':
+        facts['watt'] = int(number(specs.get('watt')))
+    elif kind == 'cpu':
+        facts.update(infer_cpu_metadata(name))
+        facts['socket'] = specs.get('socket') or facts.get('socket')
+        facts['tdp'] = int(number(specs.get('tdp')))
+    elif kind == 'mb':
+        facts.update(infer_mb_metadata(name, spec))
+        memory = specs.get('memory_type') or ()
+        facts['socket'] = specs.get('socket') or facts.get('socket')
+        facts['ram_type'] = facts.get('ram_type') or (memory[0] if len(memory) == 1 else '')
+    elif kind == 'case':
+        facts.update(form_factor=specs.get('largest_board'), color=specs.get('color'))
+    return {field: value for field, value in facts.items() if value}
+
+
+def with_stated_facts(item: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    """Read a stored product again: an earlier version of this program may have misread its listing.
+
+    A wrong output, socket, memory or board size would pair parts that do not fit, and a Radeon
+    kept as an NVIDIA card would be missing among the cards with an AMD chip.
+    """
+    if kind not in ('cpu', 'gpu', 'mb', 'psu', 'case'):
+        return item
+    corrected = dict(item)
+    if kind == 'gpu':
+        corrected.pop('vendor', None)
+    if kind == 'cpu':
+        model = processor_in(item.get('product_name') or item.get('name'))
+        reference = _REFERENCE_CPUS.get(model, {}) if model else {}
+        if model and (item.get('performance_ref_id') or '') != reference.get('id', ''):  # A 7900X is not a 7900.
+            for field in (*_FROM_REFERENCE, *_COMPUTED_FROM_REFERENCE):
+                corrected.pop(field, None)
+            corrected.update({field: reference[field] for field in _FROM_REFERENCE if field in reference},
+                             performance_ref_id=reference.get('id', ''))
+    facts = stated_facts(item, kind)
+    if kind == 'psu' and 'watt' not in facts and re.search(rf"[~∼～-]\s*{item.get('watt')}\s*W", str(item.get('spec_text') or ''), re.I):
+        corrected.pop('watt', None)  # The end of a filter range such as 800~1199W is not an output.
+    corrected.update(facts)
+    return corrected

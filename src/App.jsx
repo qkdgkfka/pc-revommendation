@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect } from "react";
 import { useApp } from "./state/context.jsx";
 import { Icon, SegmentedControl } from "./components/Controls.jsx";
+import { startPressEffect } from "./components/motion/motion.js";
 import RecommendationScreen from "./screens/RecommendationScreen.jsx";
 const ManualScreen = lazy(() => import("./screens/ManualScreen.jsx"));
 const FpsCalculatorScreen = lazy(
@@ -17,6 +18,7 @@ export default function App() {
     void store.loadCatalog();
     return () => store.destroy();
   }, [store]);
+  useEffect(() => startPressEffect(), []);
   return (
     <div className="app">
       <header className="hero">

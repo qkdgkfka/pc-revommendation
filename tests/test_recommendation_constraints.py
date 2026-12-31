@@ -81,7 +81,7 @@ class RecommendationExclusionsTests(unittest.TestCase):
         cpu = component("cpu", "cpu_r5_7600")
         ram = component("ram", "ram_32_ddr5")
         with patch_backend(server, "estimate_fps_bundle", wraps=server.estimate_fps_bundle) as estimate:
-            results = [server.CandidateEvaluationCache(request, tier, 1500000, {}, [], [], shared).fps_for(gpu, cpu, ram)
+            results = [server.CandidateEvaluationCache(request, {}, [], [], shared).fps_for(gpu, cpu, ram)
                        for tier in ("low", "mid", "high")]
         self.assertEqual(1, estimate.call_count)
         self.assertEqual(results[0]["fps_by_option"], results[2]["fps_by_option"])

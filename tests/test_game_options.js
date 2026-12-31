@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { GAME_OPTIONS } from '../src/domain/options.js';
+import { GAME_CATEGORIES, GAME_OPTIONS } from '../src/domain/options.js';
+import { gameCategoryFor } from '../src/state/store.js';
 
 // Windows installs Python as python; python3 there is only a Microsoft Store placeholder.
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
@@ -15,4 +16,12 @@ test('offline and live game choices stay identical with at least 200 games and s
     ({ id, label, group, category, genre, aliases, english_title, steam_app_id: steam_app_id ?? undefined, image_url }));
   assert.deepEqual(choices(GAME_OPTIONS), choices(live));
   assert.equal(new Set(GAME_OPTIONS.map(row => row.id)).size, GAME_OPTIONS.length);
+});
+
+test('subculture games are found under their own category, also when only the group is known', () => {
+  assert.ok(GAME_CATEGORIES.some(row => row.id === 'subculture' && row.label === '서브컬쳐'));
+  for (const id of ['genshin_impact', 'wuthering_waves', 'zenless_zone_zero', 'honkai_star_rail', 'silver_palace', 'neverness_to_everness'])
+    assert.equal(gameCategoryFor(id), 'subculture');
+  assert.equal(gameCategoryFor('x', [{ id: 'x', group: '서브컬쳐' }]), 'subculture');
+  assert.equal(gameCategoryFor('minecraft'), 'game');
 });

@@ -1,0 +1,177 @@
+/* Movement answers what the user does: short, springy, and off when the system asks for less. */
+:root {
+  --motion-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+.motion-number {
+  font-variant-numeric: tabular-nums;
+}
+button:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+/* The mark of a segmented control slides to the chosen option. */
+.ui-segmented {
+  position: relative;
+}
+.ui-segmented .pc-button {
+  position: relative;
+  z-index: 1;
+}
+.motion-segment {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 6px;
+  background: var(--pc-blue);
+}
+.ui-segmented.is-placed .motion-segment {
+  transition:
+    translate 0.38s var(--motion-spring),
+    width 0.38s var(--motion-out);
+}
+.ui-segmented.is-placed .pc-button[aria-pressed="true"] {
+  background: transparent;
+}
+
+.ai-workspace .ai-cards > article.ai-result-card {
+  animation: motion-rise 0.5s var(--motion-out) backwards;
+}
+.ai-workspace .ai-cards > article.ai-result-card:nth-child(2) {
+  animation-delay: 0.08s;
+}
+.ai-workspace .ai-cards > article.ai-result-card:nth-child(3) {
+  animation-delay: 0.16s;
+}
+@keyframes motion-rise {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+
+.fpr-bar > span,
+.fb-fill,
+.wb-fill,
+.chart-fill {
+  animation: motion-grow 0.8s var(--motion-out) backwards;
+}
+@keyframes motion-grow {
+  from {
+    width: 0;
+  }
+}
+
+.fps-select-popup,
+.game-picker-options {
+  transform-origin: top;
+  animation: motion-open 0.18s var(--motion-out);
+}
+@keyframes motion-open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.pc-added svg {
+  animation: motion-pop 0.35s var(--motion-spring);
+}
+@keyframes motion-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* While products load, the list already has the shape of its rows. */
+.motion-skeleton {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 90px;
+  gap: 20px;
+  align-items: center;
+  padding: 24px 18px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-sm);
+}
+.motion-skeleton span {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--pc-soft) 25%,
+    var(--pc-line) 50%,
+    var(--pc-soft) 75%
+  );
+  background-size: 200% 100%;
+  animation: shim 1.6s ease-in-out infinite;
+}
+.motion-skeleton > span {
+  height: 64px;
+  border-radius: 12px;
+}
+.motion-skeleton > span:last-child {
+  height: 38px;
+}
+.motion-skeleton div {
+  display: grid;
+  gap: 12px;
+}
+.motion-skeleton div span {
+  width: 45%;
+  height: 14px;
+}
+.motion-skeleton div span:first-child {
+  width: 80%;
+  height: 18px;
+}
+
+.motion-toast-area {
+  position: fixed;
+  right: 16px;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  left: 16px;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.motion-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 20px;
+  border-radius: 999px;
+  background: var(--pc-ink);
+  box-shadow: var(--pc-shadow-popover);
+  color: var(--pc-surface);
+  font-size: var(--pc-text-sm);
+  animation: motion-toast-in 0.42s var(--motion-spring);
+}
+.motion-toast.is-leaving {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.motion-toast svg {
+  color: var(--pc-focus);
+}
+.motion-toast path {
+  stroke-dasharray: 24;
+  animation: motion-draw 0.4s 0.15s ease-out backwards;
+}
+@keyframes motion-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.95);
+  }
+}
+@keyframes motion-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+/* Above the bar that shows the build on phones. */
+@media (max-width: 720px) {
+  .motion-toast-area {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}

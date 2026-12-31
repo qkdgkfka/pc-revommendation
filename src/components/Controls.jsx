@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useRef } from "react";
+import { useBrowserLayoutEffect } from "./motion/motion.js";
 
 const h = React.createElement;
 const icons = {
@@ -16,6 +17,11 @@ const icons = {
   down: "M5 9l7 7 7-7",
   check: "M5 12l4 4L19 6",
   reset: "M3 10a9 9 0 1 1 1 8 M3 3v7h7",
+  trend: "M3 17l6-6 4 4 8-9 M15 6h6v6",
+  link: "M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6",
+  wait: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 7v5l3 3",
+  equal: "M5 9h14 M5 15h14",
+  up: "M12 20V5 M6 11l6-6 6 6",
 };
 export function Icon({ name, size = 20 }) {
   return h(
@@ -58,8 +64,40 @@ export function SegmentedControl({
   onChange,
   className = "",
 }) {
+  const group = useRef(null);
+  const mark = useRef(null);
+  const place = () => {
+    const chosen = group.current.querySelector('[aria-pressed="true"]');
+    mark.current.hidden = !chosen;
+    if (!chosen) return;
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = chosen;
+    mark.current.style.translate = `${offsetLeft}px ${offsetTop}px`;
+    mark.current.style.width = offsetWidth + "px";
+    mark.current.style.height = offsetHeight + "px";
+  };
+  useBrowserLayoutEffect(place, [value, options.length]);
+  // The mark slides to another option, but follows a change of size at once.
+  useBrowserLayoutEffect(() => {
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      group.current.classList.remove("is-placed");
+      place();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        group.current?.classList.add("is-placed"),
+      );
+    });
+    group.current
+      .querySelectorAll("button")
+      .forEach((button) => observer.observe(button));
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [options.length]);
   return (
     <div
+      ref={group}
       className={`ui-segmented ${className}`}
       role="group"
       aria-label={label}
@@ -74,6 +112,7 @@ export function SegmentedControl({
           {option.label}
         </Button>
       ))}
+      <span ref={mark} className="motion-segment" aria-hidden="true" />
     </div>
   );
 }

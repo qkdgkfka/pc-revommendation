@@ -15051,6 +15051,94 @@
       "matched_name": "Alan Wake 2",
       "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
       "checked_at": "2026-09-25T13:02:55.233144+00:00"
+    },
+    "honkai_star_rail": {
+      "dlss": true,
+      "fg": false,
+      "mfg": false,
+      "dlss_note": "NV, T",
+      "fg_note": "",
+      "mfg_note": "",
+      "matched_name": "Honkai: Star Rail",
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841678+00:00"
+    },
+    "arknights_endfield": {
+      "dlss": true,
+      "fg": true,
+      "mfg": true,
+      "dlss_note": "NV, T",
+      "fg_note": "NV, U",
+      "mfg_note": "NV, 4X",
+      "matched_name": "Arknights: Endfield",
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841687+00:00"
+    },
+    "neverness_to_everness": {
+      "dlss": true,
+      "fg": true,
+      "mfg": true,
+      "dlss_note": "NV, T",
+      "fg_note": "NV, U",
+      "mfg_note": "NV, 4X",
+      "matched_name": "NTE (Neverness to Everness)",
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841696+00:00"
+    },
+    "silver_palace": {
+      "dlss": false,
+      "fg": false,
+      "mfg": false,
+      "dlss_note": "",
+      "fg_note": "",
+      "mfg_note": "",
+      "matched_name": null,
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841704+00:00"
+    },
+    "azur_promilia": {
+      "dlss": false,
+      "fg": false,
+      "mfg": false,
+      "dlss_note": "",
+      "fg_note": "",
+      "mfg_note": "",
+      "matched_name": null,
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841722+00:00"
+    },
+    "infinity_nikki": {
+      "dlss": true,
+      "fg": true,
+      "mfg": true,
+      "dlss_note": "Yes",
+      "fg_note": "Yes",
+      "mfg_note": "NV, 4X",
+      "matched_name": "Infinity Nikki",
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841731+00:00"
+    },
+    "duet_night_abyss": {
+      "dlss": true,
+      "fg": true,
+      "mfg": true,
+      "dlss_note": "Yes",
+      "fg_note": "Yes",
+      "mfg_note": "NV, 6X",
+      "matched_name": "Duet Night Abyss",
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841740+00:00"
+    },
+    "seven_deadly_sins_origin": {
+      "dlss": false,
+      "fg": false,
+      "mfg": false,
+      "dlss_note": "",
+      "fg_note": "",
+      "mfg_note": "",
+      "matched_name": null,
+      "source_url": "https://www.nvidia.com/content/dam/en-zz/Solutions/geforce/news/nvidia-rtx-games-engines-apps/dlss-rt-games-apps-overrides.json",
+      "checked_at": "2026-12-31T01:36:17.841749+00:00"
     }
   }
 }

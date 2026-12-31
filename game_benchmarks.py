@@ -199,8 +199,9 @@ def interpolated_gpu_observation(anchor, target_perf, rows, gpu_index):
     target_perf = _positive_number(target_perf)
     if target_perf is None:
         return None
-    peers=[r for r in rows if _test_group(r)==_test_group(anchor)
-           and r["resolution"]==anchor["resolution"] and r["gpu_id"] in gpu_index
+    group=_test_group(anchor)
+    peers=[r for r in rows if r["resolution"]==anchor["resolution"] and r["cpu_id"]==anchor["cpu_id"]
+           and r["gpu_id"] in gpu_index and _test_group(r)==group
            and _performance(gpu_index[r["gpu_id"]],r["resolution"])]
     perf=lambda r:_performance(gpu_index[r["gpu_id"]],r["resolution"])
     lower=[r for r in peers if perf(r)<target_perf]
@@ -381,28 +382,28 @@ def estimate_from_measurements(gpu, cpu, ram, game, resolution, preset, profile,
     if row.get("workload_note"):
         missing.append(row["workload_note"])
     if any(token in row["preset_label"].lower() for token in ("custom", "competitive", "article settings")):
-        missing.append("원문 개별 그래픽 설정 기준이며 일반 프리셋과 차이가 있을 수 있습니다")
+        missing.append("테스트 고유의 그래픽 설정 기준이며 일반 프리셋과 차이가 있을 수 있습니다")
     if not same_gpu:
         missing.append("같은 게임·설정의 인접 GPU 실측 사이에서 보간" if curve else "GPU 성능 지수로 보정")
     if not same_cpu:
-        missing.append("같은 리뷰·게임·설정의 CPU별 실측 비율로 보정" if cpu_transfer else "테스트 CPU 대비 처리 성능과 게임별 부하로 보정")
+        missing.append("같은 테스트·게임·설정의 CPU별 실측 비율로 보정" if cpu_transfer else "테스트 CPU 대비 처리 성능과 게임별 부하로 보정")
     if not same_resolution:
         if resolution_transfer and resolution_transfer.get('method') == 'resolution_frame_time_interpolation':
-            missing.append("동일 GPU·CPU·리뷰·설정의 두 해상도 실측 사이에서 픽셀 수에 따른 프레임 처리 시간을 보간")
+            missing.append("동일 GPU·CPU·테스트·설정의 두 해상도 실측 사이에서 픽셀 수에 따른 프레임 처리 시간을 보간")
         else:
-            missing.append("같은 리뷰·게임·설정의 해상도별 실측 비율로 보정" if resolution_transfer else "다른 해상도의 측정치를 성능 지수로 보정")
+            missing.append("같은 테스트·게임·설정의 해상도별 실측 비율로 보정" if resolution_transfer else "다른 해상도의 측정치를 성능 지수로 보정")
     if not same_preset:
         missing.append(f"원본 {row['preset_label']} 프리셋에서 옵션 배율로 추정")
     if ram_scale != 1:
         missing.append("테스트 메모리 대비 용량 차이를 모델로 보정")
     if ram_capacity_match is None:
-        missing.append("원문 RAM 용량이 확인되지 않아 선택한 메모리와 동일한 테스트 조건인지 확인할 수 없습니다")
+        missing.append("테스트 RAM 용량이 확인되지 않아 선택한 메모리와 동일한 테스트 조건인지 확인할 수 없습니다")
     elif not ram_capacity_match:
-        missing.append(f"원문 RAM {reference_ram_gb:g}GB와 선택한 {gb:g}GB가 다릅니다. 동일 CPU·GPU의 실측 참고값이며 메모리 차이의 영향은 검증되지 않았습니다")
+        missing.append(f"테스트 RAM {reference_ram_gb:g}GB와 선택한 {gb:g}GB가 다릅니다. 동일 CPU·GPU의 실측 참고값이며 메모리 차이의 영향은 검증되지 않았습니다")
     if low_is_estimated:
         missing.append(low_evidence.get('low1_unavailable_reason') or '1% Low는 실측 자료를 별도로 보간·보정한 추정치')
     if low_evidence.get('low1_calculation') == 'measured_excess_frame_time':
-        missing.append('1% Low는 원문에서 관측된 추가 프레임 지연을 유지하는 모델 추정이며 옵션·CPU 변경 효과는 실측 검증되지 않았습니다')
+        missing.append('1% Low는 실측에서 관측된 추가 프레임 지연을 유지하는 모델 추정이며 옵션·CPU 변경 효과는 실측 검증되지 않았습니다')
     if anchor_resolution_scale > 1.0:
         missing.append("고해상도 측정의 GPU 부하를 보정해 CPU 여유를 추정")
     missing.append("병목률은 게임 실측 기준의 모델 추정이며 별도 CPU 벤치마크 실측값이 아닙니다")

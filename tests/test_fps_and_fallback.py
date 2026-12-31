@@ -119,6 +119,16 @@ class VerifiedInventoryRecommendationTests(unittest.TestCase):
                 self.assertFalse(any(row.get("parts") for row in payload["results"].values()))
                 self.assertTrue(payload["warning"])
 
+    def test_an_empty_result_names_the_wish_that_rules_out_every_build(self):
+        # The reference cards of this inventory name no maker, so no maker has one.
+        for wish, words in [({"gpu_brands":["galax"],"gpu_pref":"amd"},"고른 제조사의 AMD 그래픽카드"),
+                            ({"gpu_brands":["msi"]},"고른 제조사의 그래픽카드"), ({"budget":300000},"예산")]:
+            with self.subTest(wish=wish):
+                payload=server.recommend({"budget":2000000,"game":"apex",**wish})
+                self.assertFalse(any(row.get("parts") for row in payload["results"].values()))
+                self.assertIn(words, payload["warning"])
+                self.assertEqual({payload["warning"]}, {row["note"] for row in payload["results"].values()})
+
     def test_verified_prices_are_not_replaced_after_selection(self):
         with patch_backend(server,"resolve_recommendation_price_cache") as refresh:
             p=server.recommend({"budget":2000000,"game":"apex"})

@@ -6,6 +6,7 @@ import {
 } from "../domain/options.js";
 import { seedCatalogItems, withPartType } from "../domain/products.js";
 import { initialFpsCalculator } from "./fpsCalculator.js";
+import { noPartsCheck } from "./partsCheck.js";
 export const recommendationDefaults = {
   budgetMode: "soft",
   budget: 2000000,
@@ -54,6 +55,8 @@ export function initialState(catalogs = referenceCatalogs) {
     recommendation: { loading: false, error: "", kind: "" },
     fps: { key: "", loading: false, data: null, error: "", kind: "" },
     fpsCalculator: initialFpsCalculator(),
+    partsCheck: noPartsCheck(),
+    priceHistory: {}, // By part id: {points, loading, error}.
     catalogError: "",
   };
 }
@@ -64,9 +67,11 @@ export function gameCategoryFor(gameId, games = GAME_OPTIONS) {
   const group = String(item?.group || "").toLowerCase();
   return /fps|경쟁/.test(group)
     ? "fps"
-    : /오픈월드|서브컬쳐/.test(group)
-      ? "openworld"
-      : /aaa|goty/.test(group)
-        ? "aaa"
-        : "game";
+    : /서브컬쳐/.test(group)
+      ? "subculture"
+      : /오픈월드/.test(group)
+        ? "openworld"
+        : /aaa|goty/.test(group)
+          ? "aaa"
+          : "game";
 }

@@ -49,6 +49,8 @@ ALIASES={
     "cod_black_ops6":"Call of Duty: Black Ops 6","farming_sim":"Farming Simulator 25",
     "msfs2024":"Microsoft Flight Simulator 2024","resident_evil4":"Resident Evil 4",
     "god_of_war_ragnarok":"God of War Ragnarok","wow":"World of Warcraft",
+    "neverness_to_everness":"NTE (Neverness to Everness)","honkai_star_rail":"Honkai: Star Rail",
+    "arknights_endfield":"Arknights: Endfield","infinity_nikki":"Infinity Nikki","duet_night_abyss":"Duet Night Abyss",
 }
 def official_support(root):
     data=json.loads(fetch(SUPPORT))
@@ -57,7 +59,7 @@ def official_support(root):
     from server_catalogs import GAME_OPTIONS
     icons=json.loads((root/"data/game_icons.json").read_text(encoding="utf8"))
     canonical=lambda name:normalized(unicodedata.normalize("NFKD", name))
-    index={canonical(row["name"]):row for row in data["data"] if row.get("type")=="Game"}
+    index={canonical(str(row["name"])):row for row in data["data"] if row.get("type")=="Game"}
     result={}
     for game in GAME_OPTIONS:
         key=game["id"];name=ALIASES.get(key,icons.get(key,{}).get("name",""))

@@ -6,78 +6,65 @@ import {
   effectivePrice,
   priceProvenance,
   fullProductName,
+  marketName,
   partUrl,
-  productBadges,
 } from "../../domain/products.js";
 import { ProductImage } from "../ProductImage.jsx";
+import { productSpecs } from "./productSpecs.js";
 
 const h = React.createElement;
-function badges(part, type) {
-  if (!part.specs) return productBadges(part, type);
-  const s = part.specs;
-  const keys =
-    {
-      cpu: ["socket", "cpu_family", "memory_type"],
-      mb: ["chipset", "socket", "memory_type", "form_factor"],
-      ram: ["memory_type", "kit", "capacity_gb", "speed", "cl"],
-      gpu: ["chipset", "vram_gb"],
-      storage: ["form_factor", "interface", "capacity_gb", "nand"],
-      psu: ["watt", "rating", "modular", "atx_version"],
-      hdd: ["usage", "capacity_gb", "rpm"],
-    }[type] || [];
-  return keys
-    .flatMap((key) => {
-      const value = s[key];
-      if (!value) return [];
-      if (Array.isArray(value)) return value;
-      return [
-        key === "capacity_gb" || key === "vram_gb"
-          ? Number(value) >= 1000
-            ? `${Number(value) / 1000}TB`
-            : `${value}GB`
-          : key === "speed"
-            ? `${value}MT/s`
-            : key === "cl"
-              ? `CL${value}`
-              : key === "watt"
-                ? `${value}W`
-                : key === "rpm"
-                  ? `${value} RPM`
-                  : value,
-      ];
-    })
-    .slice(0, 6);
-}
-function ProductRow({ part, type, selected }) {
+function ProductRow({ part, type, selected, onOpen }) {
   const store = useStore();
   const price = effectivePrice(part);
   const provenance = priceProvenance(part);
+  const shop = partUrl(part);
   return h(
     "article",
     {
       className: "pc-product-row" + (selected ? " is-selected" : ""),
       "data-part-id": part.id,
+      // The whole row opens the details; the name is the button for it.
+      onClick: (event) => {
+        if (!event.target.closest("a, .pc-product-action button"))
+          onOpen({ part, type });
+      },
     },
     h(ProductImage, { part, type }),
     h(
       "div",
       { className: "pc-product-info" },
       h(
-        "a",
+        "button",
         {
+          type: "button",
           className: "pc-product-name",
-          href: partUrl(part),
-          target: "_blank",
-          rel: "noopener noreferrer",
+          "aria-haspopup": "dialog",
         },
         fullProductName(part),
       ),
       h(
         "div",
         { className: "pc-specs" },
-        badges(part, type).map((b, i) => h("span", { key: i }, b)),
+        productSpecs(part, type).map((b, i) => h("span", { key: i }, b)),
       ),
-      provenance.text && h("p", { className: "pc-price-source" }, provenance.text),
+      provenance.text &&
+        h("p", { className: "pc-price-source" }, provenance.text),
+      h(
+        "p",
+        { className: "pc-product-links" },
+        h(
+          "span",
+          { "aria-hidden": true },
+          h(Icon, { name: "trend", size: 15 }),
+          "상세 · 가격 추이",
+        ),
+        h(
+          "a",
+          { href: shop, target: "_blank", rel: "noopener noreferrer" },
+          marketName(shop),
+          h(Icon, { name: "link", size: 14 }),
+        ),
+      ),
     ),
     h(
       "div",
@@ -100,7 +87,19 @@ function ProductRow({ part, type, selected }) {
   );
 }
 const MemoProductRow = React.memo(ProductRow);
-function Results({ type, parts }) {
+const LoadingRow = (_, index) =>
+  h(
+    "div",
+    {
+      key: index,
+      className: "motion-skeleton",
+      "aria-hidden": true,
+    },
+    h("span"),
+    h("div", null, h("span"), h("span")),
+    h("span"),
+  );
+function Results({ type, parts, onOpen }) {
   const { state, store } = useApp([
     "browse",
     "builderFilters",
@@ -198,9 +197,13 @@ function Results({ type, parts }) {
           part,
           type,
           selected: parts[type]?.id === part.id,
+          onOpen,
         }),
       ),
-      !products.length
+      !products.length && browse.loading
+        ? Array.from({ length: 5 }, LoadingRow)
+        : null,
+      !products.length && !browse.loading
         ? h(
             "div",
             { className: "pc-empty" },
@@ -208,35 +211,29 @@ function Results({ type, parts }) {
             h(
               "h4",
               null,
-              browse.loading
-                ? "제품을 찾고 있어요"
-                : browse.error
-                  ? browse.errorKind === "timeout"
-                    ? "판매처 응답 시간이 초과됐어요"
-                    : browse.errorKind === "cancelled"
-                      ? "검색을 취소했어요"
-                      : "판매처에 연결하지 못했어요"
-                  : "조건에 맞는 제품이 없어요",
+              browse.error
+                ? browse.errorKind === "timeout"
+                  ? "판매처 응답 시간이 초과됐어요"
+                  : browse.errorKind === "cancelled"
+                    ? "검색을 취소했어요"
+                    : "판매처에 연결하지 못했어요"
+                : "조건에 맞는 제품이 없어요",
             ),
             h(
               "p",
               null,
               browse.error ||
-                (browse.loading
-                  ? "판매처 조회가 완료되면 제품을 표시합니다."
-                  : "검색어를 바꾸거나 선택 조건을 줄여보세요. 사양이 없는 제품은 조건 검색에서 제외됩니다."),
+                "검색어를 바꾸거나 선택 조건을 줄여보세요. 사양이 없는 제품은 조건 검색에서 제외됩니다.",
             ),
-            !browse.loading
-              ? h(
-                  Button,
-                  {
-                    onClick: browse.error
-                      ? () => store.retryProducts(type)
-                      : store.resetFilters,
-                  },
-                  browse.error ? "판매처 다시 확인" : "선택 조건 초기화",
-                )
-              : null,
+            h(
+              Button,
+              {
+                onClick: browse.error
+                  ? () => store.retryProducts(type)
+                  : store.resetFilters,
+              },
+              browse.error ? "판매처 다시 확인" : "선택 조건 초기화",
+            ),
           )
         : null,
     ),

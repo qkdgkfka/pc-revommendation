@@ -38,8 +38,17 @@ class FpsEstimatorTests(unittest.TestCase):
         self.assertEqual(60.0, fps["frame_cap"])
         self.assertEqual(60.0, fps["fps_by_option"]["high"])
         self.assertEqual(60.0, fps["target_fps"])
-        self.assertIsNone(fps["low1_by_option"]["high"])
-        self.assertEqual("평균 목표 충족 · 1% Low 자료 없음", fps["capacity_label"])
+        self.assertLessEqual(fps["low1_by_option"]["high"], 60.0)
+
+    def test_game_without_measured_lows_learns_them_from_other_games(self):
+        fps = server.estimate_fps_bundle(
+            self.gpu, self.cpu, self.ram,
+            "terraria", "1440", 60, ["survival"],
+        )
+        self.assertTrue(0 < fps["low1_by_option"]["high"] < fps["fps_by_option"]["high"])
+        self.assertEqual("cross_game", fps["low1_method"])
+        self.assertEqual("low", fps["low1_confidence"])
+        self.assertTrue(any("다른 게임" in note for note in fps["estimation_notes"]))
 
     def test_target_coverage_is_not_marked_insufficient_for_expensive_build(self):
         metrics = server.value_metrics(104.4, 2_500_000, 60, 79.3, 48)

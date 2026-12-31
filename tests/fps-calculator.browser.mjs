@@ -104,7 +104,7 @@ try {
     await rtPanel.getByRole("button", { name: "RT 켬", exact: true }).click();
     await expect(rtPanel.locator(".fpr-mode-values")).toContainText("44.9");
     await expect(rtPanel.locator(".fpr-mode-values")).toContainText("37.3");
-    await expect(rtPanel).toContainText("세부 강도는 원문에 적혀 있지 않아요");
+    await expect(rtPanel).toContainText("세부 강도는 확인되지 않았어요");
     await rtPanel.screenshot({ path: screenshotPath(`rt-${viewport.width}`) });
     await rtPanel.getByRole("button", { name: "RT 끔", exact: true }).click();
     await expect(rtPanel.locator(".fpr-mode-values")).toContainText("105.9");
@@ -158,7 +158,7 @@ try {
         ).toContainText(String(mode.render_fps));
         await expect(
           page.locator(".fpr-rendering .fpr-mode-values"),
-        ).toContainText("자료 없음");
+        ).toContainText(String(mode.low1_fps));
       }
     }
     await page

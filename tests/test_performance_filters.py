@@ -7,8 +7,7 @@ import product_filters as filters
 class FilterPerformanceTests(unittest.TestCase):
     def test_categories_without_facets_do_not_parse_product_specs(self):
         with patch.object(filters, 'normalize_specs', wraps=filters.normalize_specs) as normalize:
-            for kind in ('case', 'software'):
-                self.assertEqual([], filters.facets(kind, [{'name': 'ASUS product'}]))
+            self.assertEqual([], filters.facets('cooler', [{'name': 'ASUS product'}]))
         normalize.assert_not_called()
 
     def test_facet_counts_keep_unique_values_and_selected_missing_options(self):

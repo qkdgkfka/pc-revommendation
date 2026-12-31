@@ -16,6 +16,8 @@ import {
 import { createProductBrowser } from "./productBrowser.js";
 import { createBuildSelection } from "./buildSelection.js";
 import { createManualFps } from "./manualFps.js";
+import { createPartsCheck } from "./partsCheck.js";
+import { createPriceHistory } from "./priceHistory.js";
 import { createRecommendations } from "./recommendations.js";
 export function createAppStore(options = {}) {
   let state = initialState(options.catalogs),
@@ -151,6 +153,8 @@ export function createAppStore(options = {}) {
       loadProducts(type, { force: true }),
     ...build,
     ...manualFps,
+    ...createPartsCheck(services),
+    ...createPriceHistory(services),
     ...recommendations,
     loadCatalog,
     chooseGameCategory,

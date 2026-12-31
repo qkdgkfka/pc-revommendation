@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 
 from atomic_files import write_atomically
 from price_age import is_current, seen_at
+from price_history import record_prices
+from product_specs import with_stated_facts
 from retail_database import read_products
 from url_safety import PRODUCT_PAGE_HOSTS
 
@@ -123,7 +125,7 @@ def _newest_rows(sources: Iterable[Iterable[Row]], part_type: str) -> List[Row]:
             price_source=('compuzone' if 'compuzone' in row['url'].lower() else 'danawa') + '_snapshot',
             source_url=row.get('source_url') or row['url'],
         )
-    return list(newest.values())
+    return [with_stated_facts(row, part_type) for row in newest.values()]
 
 
 def _read_sources() -> Tuple[Products, ...]:
@@ -199,6 +201,7 @@ def remember_products(part_type: str, items: Iterable[Row]) -> None:
     accepted = [dict(item) for item in items if _verified_retail_row(item)]
     if part_type not in PART_TYPES or not accepted:
         return
+    record_prices(DATA_DIR, accepted)
     with _lock:
         try:
             known = _load_file(CACHE_PATH)

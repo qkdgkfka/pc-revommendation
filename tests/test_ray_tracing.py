@@ -33,6 +33,12 @@ class RayTracingTests(unittest.TestCase):
         self.assertLessEqual(row['avg_fps'], 30)
         self.assertIsNone(row['low1_fps'])
 
+    def test_low_with_another_cpu_follows_the_measured_pair_and_the_build(self):
+        fps = {**self.fps, 'fps_by_option': {'high': 45, 'ultra': 30}, 'low1_by_option': {'high': 30, 'ultra': 18}}
+        row = self.scenario(cpu={'id': 'cpu_i5_14400f'}, fps=fps)
+        self.assertLessEqual(row['low1_fps'], .6 * row['avg_fps'] + .1)
+        self.assertLessEqual(row['rt_off_low1_fps'], .6 * row['rt_off_fps'] + .1)
+
     def test_retail_alias_uses_same_evidence(self):
         row = self.scenario(gpu={'id': 'retail', 'performance_ref_id': 'gpu_rtx5070'})
         self.assertEqual(row['avg_fps'], self.scenario()['avg_fps'])

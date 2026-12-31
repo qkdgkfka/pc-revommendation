@@ -14,7 +14,9 @@ from product_metadata import normalize_browse_part_type
 from server_catalogs import CATALOGS
 
 from . import catalog
+from . import compatibility
 from . import fps as fps_service
+from . import price_trend
 from . import pricing
 from . import product_browser
 from . import recommendation
@@ -173,8 +175,10 @@ class Handler(BaseHTTPRequestHandler):
         services = {
             '/api/recommend': recommendation.recommend,
             '/api/price-lookup': pricing.price_lookup_response,
+            '/api/price-history': price_trend.price_history_response,
             '/api/product-search': pricing.product_search_response,
             '/api/estimate-fps': fps_service.fps_estimate_response,
+            '/api/compatibility': compatibility.compatibility_response,
         }
         service = services.get(urlparse(self.path).path)
         if service is None:

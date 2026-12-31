@@ -208,7 +208,8 @@ export function builderSpecs(part, type) {
     result.watt =
       positive(name.match(/\b(\d{3,4})\s*W\b/i)?.[1]) ||
       positive(spec.match(/정격\s*출력\s*[:：]?\s*(\d{3,4})\s*W/i)?.[1]) ||
-      positive(spec.match(/\b(\d{3,4})\s*W\b/i)?.[1]) ||
+      // The end of a range such as 800~1199W is a search filter, not an output.
+      positive(spec.match(/(?:^|[^\d\s~∼～-])\s*(\d{3,4})\s*W\b/i)?.[1]) ||
       positive(part.watt);
   }
   return result;

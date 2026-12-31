@@ -7,22 +7,20 @@ import re
 from typing import Any, Callable, Dict, Iterable, List, Optional
 from urllib.parse import urlsplit
 
+from hardware_facts import processor_in
 from product_metadata import (
     DANAWA_BROWSE_DEFAULT_QUERIES,
     capacity_mb_from_text,
     gpu_exact_model_key,
     infer_brand,
-    infer_cpu_metadata,
     infer_gpu_vram,
     infer_hdd_rpm,
-    infer_mb_metadata,
-    infer_psu_watt,
     normalize_browse_part_type,
     normalize_text,
     parse_ram_metadata,
     safe_int,
 )
-from recommendation_policy import cpu_vendor
+from product_specs import stated_facts
 from retailer_pages import ListedProduct, read_compuzone_page, read_danawa_page
 from retailer_parsing import danawa_url_category_id
 from server_catalogs import CATALOGS
@@ -39,7 +37,6 @@ from .quote_rules import (
     market_component_name_valid,
 )
 
-_CPU_MODEL = re.compile(r'(?<![0-9a-z])(?:[0-9]{3,5}(?:x3d|kf|k|f|x|g|u)?)(?![0-9a-z])')
 _LARGEST_OPTION = re.compile(r'최대\s*\d+(?:\.\d+)?\s*(?:tb|gb)\b', re.I)
 # What a listing may take over from the reference part with the same performance.
 _REFERENCE_FIELDS = {
@@ -161,31 +158,23 @@ def _add_specifications(item: Dict[str, Any], entry: ListedProduct, kind: str, d
     everything = f'{entry.name} {entry.spec_text}'
     own_spec_text = entry.spec_text if describes_one_product else ''
     if kind == 'cpu':
-        item.update({key: value for key, value in infer_cpu_metadata(everything).items() if value})
+        item.update(stated_facts(item, kind))
         return
     if kind == 'gpu':
         _set_if_known(item, 'vram', infer_gpu_vram(everything))
-        text = normalize_text(everything)
-        item.setdefault('vendor', 'AMD' if 'radeon' in text or 'amd' in text else 'NVIDIA')
+        item.update(stated_facts(item, kind))
         return
 
     item['brand'] = infer_brand(entry.name, str(item.get('brand') or ''))
     if kind == 'ram':
         item.update({**parse_ram_metadata(own_spec_text), **parse_ram_metadata(entry.name)})
-    elif kind == 'mb':
-        item.update(infer_mb_metadata(everything))
-    elif kind == 'psu':
-        _set_if_known(item, 'watt', infer_psu_watt(everything))
+    elif kind in ('mb', 'psu', 'case'):
+        item.update(stated_facts(item, kind))
     elif kind in ('storage', 'hdd'):
         _set_if_known(item, 'capacity', capacity_mb_from_text(entry.name)
                       or capacity_mb_from_text(_LARGEST_OPTION.sub(' ', own_spec_text)))
         if kind == 'hdd':
             _set_if_known(item, 'rpm', infer_hdd_rpm(everything))
-    elif kind == 'case':
-        text = normalize_text(everything)
-        _set_if_known(item, 'form_factor', 'mATX' if 'matx' in text or 'm-atx' in text else 'ATX' if 'atx' in text else '')
-        _set_if_known(item, 'color', 'White' if 'white' in text or '화이트' in text
-                      else 'Black' if 'black' in text or '블랙' in text else '')
 
 
 def _set_if_known(item: Dict[str, Any], field: str, value: Any) -> None:
@@ -223,15 +212,10 @@ def _reference_gpu(name: str, parts: List[Dict[str, Any]]) -> Optional[Dict[str,
     return candidates[0] if candidates else None
 
 
-def _cpu_models(name: Any) -> set:
-    """Keep suffixes such as K, KF, F, X or X3D, also of Core Ultra's three-digit models."""
-    return set(_CPU_MODEL.findall(normalize_text(name)))
-
-
 def _reference_cpu(name: str, parts: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    models, vendor = _cpu_models(name), normalize_text(cpu_vendor({'name': name}))
-    candidates = [part for part in parts if models & _cpu_models(part.get('name'))
-                  and (not vendor or normalize_text(part.get('vendor')) == vendor)]
+    """Suffixes such as K, KF, F, X or X3D make another processor, also when a shop writes "7900 X"."""
+    model = processor_in(name)
+    candidates = [part for part in parts if model and processor_in(part.get('name')) == model]
     return candidates[0] if len(candidates) == 1 else None
 
 

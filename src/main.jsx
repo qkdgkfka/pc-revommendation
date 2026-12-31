@@ -1,5 +1,6 @@
 import "../styles.css";
 import "./components/shared.css";
+import "./components/motion/motion.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";

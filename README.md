@@ -45,9 +45,9 @@ Vite의 API 프록시는 4000번을 사용합니다. 개발 화면에서 새로 
 상단의 **게임별 FPS 예측**에서 CPU·GPU·게임·해상도를 선택합니다. 부품 이름 일부와 게임 별칭으로 검색할 수 있고, 게임 이름 옆에 작은 이미지를 표시합니다. CPU에 맞는 DDR4/DDR5 32GB RAM을 기준으로 기존 `/api/estimate-fps` 엔진을 사용합니다.
 
 - 저옵·중옵·고옵·최고옵의 평균 FPS와 1% Low를 함께 비교합니다.
-- 고옵 기준 DLSS/FSR·FG·MFG 결과는 지원 및 보정 자료가 있는 조합에 표시합니다. 생성된 표시 FPS와 실제 렌더링 FPS를 구분하며, 모드별 1% Low 자료가 없으면 임의 배율을 적용하지 않습니다.
+- 고옵 기준 DLSS/FSR·FG·MFG 결과는 지원 및 보정 자료가 있는 조합에 표시합니다. 생성된 표시 FPS와 실제 렌더링 FPS를 구분하며, 모드별 1% Low는 표시 FPS가 아니라 실제 렌더링 FPS를 기준으로 추정합니다.
 - CPU/GPU 병목은 선택 게임·해상도·옵션의 자체 모델 추정입니다. 사용률이나 범용 병목률이 아니며, 두 비율의 합은 100%가 아닙니다. 렌더링 모드를 바꾼 뒤의 병목률은 별도 산출하지 않습니다.
-- 결과에서 실측·보정·모델 추정 구분과 옵션별 출처를 확인할 수 있습니다. 입력 변경 시 이전 결과와 요청을 무효화하고, 탭을 오가도 선택 조건은 유지합니다.
+- 결과에서 실측·보정·모델 추정 구분과 옵션별 근거를 확인할 수 있습니다. 측정 출처는 화면에 표시하지 않고 데이터 파일에만 보관합니다. 입력 변경 시 이전 결과와 요청을 무효화하고, 탭을 오가도 선택 조건은 유지합니다.
 
 [FPS 계산기](https://pc-builds.com/ko/fps-calculator/)와 [병목 계산기](https://pc-builds.com/ko/bottleneck-calculator/)는 화면 구성 참고이며 해당 사이트의 FPS·병목 수치를 복사하지 않습니다.
 
@@ -56,17 +56,19 @@ Vite의 API 프록시는 4000번을 사용합니다. 개발 화면에서 새로 
 ### 1. 실시간 부품 검색 및 가격 연동
 - **다나와·컴퓨존 연동**: 공개된 상품 목록에서 제품 옵션별 가격, 상세 페이지, 대표 이미지를 실시간으로 조회합니다.
 - **캐시 및 최적화**: 동일 조건의 동시 조회를 공유하고, 제품 목록은 판매처 조회 완료 후 표시합니다. 저장된 확인가는 출처·시각을 유지하며 24시간이 지나면 이전 가격임을 명시합니다.
+- **가격 추이**: 직접 사양 선택에서 부품을 누르면 지난 가격 그래프와 함께 지금이 사기 좋은 때인지 알려줍니다. AI 추천에서는 전체 견적의 가격 추이를 보여줍니다. [판정 기준](docs/price-history.md)
 - **UX 편의성**: 목록, 구성품, 추천 결과 등에서 부품에 마우스를 올리면 제품 썸네일 이미지를 즉시 확인할 수 있습니다.
 
 ### 2. 스마트 PC 추천 시스템
 - **목적 맞춤형 추천**: 선택한 게임, 해상도, 목표 FPS 또는 작업 용도를 분석해 최적의 조합을 제안합니다. (Steam 하드웨어 설문의 데스크톱 GPU 사용 비율을 보조 점수로 사용합니다)
-- **철저한 호환성 검증**: CPU 소켓, 세대, 메인보드 칩셋, RAM 규격 호환성을 자동으로 검사합니다.
+- **철저한 호환성 검증**: CPU 세대와 메인보드 칩셋의 지원표, 소켓, BIOS 업데이트 필요 여부, 전원부, RAM 규격을 검사하고 근거를 화면에 표시합니다. [판정 기준](docs/compatibility.md)
+- **구성에 맞춘 파워**: CPU 최대 전력과 그래픽카드 보드 전력으로 필요한 출력을 계산하고, 그래픽카드 커넥터에 바로 연결되는 파워를 고릅니다. [계산 방법](docs/psu-recommendations.md)
 - **합리적 예산 분배**: 예산 내 구성이 불가능할 경우 예산을 살짝 초과하더라도 **가장 합리적인 최소 호환 구성**을 찾아 제시하며, LOW → MID → HIGH의 가격·성능 역전을 막아줍니다.
 - **가성비(프레임당 가격) 분석**: `본체 부품 합계 ÷ 선택한 게임·해상도의 높음 옵션 예상 평균 FPS`를 계산하여 1프레임당 가격을 보여줍니다.
 
 ### 3. FPS 예측 및 벤치마크
 - **실측 기반 데이터**: GamersNexus, GeekaWhat 등 신뢰할 수 있는 리뷰에서 크롤링한 실측 데이터를(`data/game_benchmarks.json`) 우선 사용합니다.
-- **보정 추정치 제공**: 실측 데이터가 없는 게임이나 해상도의 경우 내장 모델을 통해 FPS를 추정하고 보정치를 표시합니다.
+- **학습한 추정치 제공**: 같은 구성의 실측이 없으면 리뷰 실측 약 4만 5천 건으로 학습한 모델이 평균 FPS와 1% Low, 오차 범위를 추정합니다. [모델과 오차](docs/learned-performance-models.md)
 - **최신 기술 적용 (RT / DLSS / FSR)**: 레이 트레이싱과 업스케일링, 프레임 생성 기술을 적용했을 때의 시나리오를 비교하여 보여줍니다.
 
 ---
@@ -81,6 +83,8 @@ python3 -m pip install -r requirements.txt
 
 # 2. 다나와/컴퓨존 상품 카탈로그 갱신
 python3 scripts/refresh_product_catalog.py --pages 5 --source all
+# 이때 확인한 가격은 가격 추이에도 기록됩니다. 프로젝트에 포함할 때만 실행하세요.
+python3 scripts/bundle_price_history.py
 
 # 3. Steam 하드웨어 통계 갱신
 python3 steam_hardware.py
@@ -93,6 +97,10 @@ python3 crawl_game_benchmarks.py
 
 # 6. DLSS·FSR·FG 보정 자료 갱신 (네이티브 DB와 별도 저장)
 python3 scripts/refresh_rendering_calibration.py
+
+# 7. FPS·DLSS·FSR·FG 예측 모델 다시 학습 (numpy, scipy, torch 필요)
+python3 scripts/train_frame_rate_model.py
+python3 scripts/train_rendering_model.py
 ```
 
 > [!NOTE]
@@ -128,6 +136,7 @@ CPU·GPU 병목은 동일 조건의 실측 구성 비교를 우선 사용합니�
 - `product_metadata.py`, `product_filters.py`, `component_compatibility.py`: 정확한 모델/사양 해석과 필터, 부품 호환성을 처리합니다.
 - `product_parsing.py`, `retailer_parsing.py`, `market_catalog.py`, `market_search.py`, `product_images.py`: 공통 파싱, 저장된 확인가, 안정적인 검색 커서와 페이지네이션, 제한된 이미지 프록시를 담당합니다.
 - `game_benchmarks.py`, `graphics_estimates.py`, `rendering_calibration.py`: 실측 자료와 명시적인 보정 추정치를 구분합니다.
+- `price_history.py`, `pcbuilder/price_trend.py`: 날짜별로 확인한 가격을 보관하고 가격 추이로 제공합니다.
 - `tests/`: Python 회귀 검사, ES 모듈 기반 Node 검사, 화면 동작 검증을 제공합니다. Python 테스트 실행 도구는 DB와 시장 카탈로그를 임시 폴더에 복사하여 사용합니다.
 
 프론트엔드의 `src/state/store.js`는 상태 발행과 모듈 연결을 담당합니다. 상품 조회·필터는
@@ -179,6 +188,8 @@ POST API는 `Content-Length`와 `application/json`을 요구하며, 64KiB 이하
 
 직접 선택에서는 CPU와 메인보드의 소켓을 정규화해 비교합니다. 소켓이 다르면
 내 부품 구성 상단에 제품명과 소켓을 표시하고, 정보가 없으면 확인 필요로 안내합니다.
+부품을 고르면 `POST /api/compatibility`가 추천과 같은 기준으로 메인보드·메모리·파워를 검사해,
+맞지 않는 항목과 필요한 파워 용량을 내 부품 구성에 보여줍니다.
 CPU를 변경해도 선택한 메인보드를 유지하며 다른 소켓의 제품도 계속 검색할 수 있습니다.
 SSD 속도는 판매처에 기재된 순차 읽기·쓰기 MB/s이며, 누락된 사양은 `미확인`으로
 분류합니다. M.2 폼팩터와 SATA/NVMe 인터페이스, 80 PLUS와 다른 인증은 구분합니다.
@@ -186,9 +197,10 @@ SSD 속도는 판매처에 기재된 순차 읽기·쓰기 MB/s이며, 누락된
 
 HTTP의 FPS 계산은 예측 결과를 DB에 쓰지 않습니다. 저장이 필요하면 `python3 scripts/precompute_game_predictions.py`를 별도로 실행하세요. 현재 실측·보정 자료에 없는 그래픽 옵션은 임의 수치로 생성하지 않습니다. 테스트의 검증된 보정 자료는 운영 데이터와 별도로 `tests/fixtures/`에 보관합니다.
 
-DLSS·FSR·FG 계산은 `data/rendering_calibration.json`의 원문 전후 측정값을 사용합니다.
+DLSS·FSR·FG 계산은 전후 실측으로 학습한 `data/rendering_model.json`을 사용하고, 없으면 `data/rendering_calibration.json`의 측정값으로 보정합니다.
 각 배율의 처리 비용과 CPU 제한을 반영하고, 실측과 다른 게임·구성의 예측은 상세 화면에 표시합니다.
 보정 방식과 자료의 한계는 [계산 기준](docs/rendering-calibration.md),
 이번 수정의 결과는 [DLSS·FSR·FG 검증 보고서](docs/rendering-fix-verification.md)를 참고하세요.
 운영 서버에서 실제 FPS API를 연결한 화면 검증은
 `FRONTEND_URL=http://127.0.0.1:4000 node tests/rendering.browser.mjs`로 실행합니다.
+가격 추이 화면은 같은 방법으로 `tests/price-history.browser.mjs`를 실행해 확인합니다.

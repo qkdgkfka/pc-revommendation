@@ -3,19 +3,27 @@ import { lowOneDetails } from "../domain/lowOne.js";
 import "./low-one.css";
 
 const format = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
+const OPTIONS = [
+  ["low", "저옵"],
+  ["medium", "중옵"],
+  ["high", "풀옵"],
+];
 
-export default function LowOneMetric({ fps, option = "high" }) {
-  const info = lowOneDetails(fps, option);
+/** The 1% Low of every graphics option that the chart above it shows. */
+export default function LowOneMetric({ fps }) {
   return (
-    <div className="pc-low1-metric">
-      <div>
-        <span>고옵 · 1% Low</span>
-        <strong>
-          {info.value === null
-            ? "자료 없음"
-            : `${format.format(info.value)} FPS`}
-        </strong>
-      </div>
-    </div>
+    <dl className="pc-low1-metric" aria-label="그래픽 옵션별 1% Low">
+      {OPTIONS.map(([option, label]) => {
+        const { value } = lowOneDetails(fps, option);
+        return (
+          <div key={option}>
+            <dt>{label} · 1% Low</dt>
+            <dd>
+              {value === null ? "자료 없음" : `${format.format(value)} FPS`}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

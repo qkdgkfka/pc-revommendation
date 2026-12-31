@@ -17,6 +17,7 @@ python scripts/refresh_product_catalog.py --pages 12 --source all --models
 
 - `data/pc.db` / `retail_products`: 판매처별 SKU, 상품명, 가격, 상품/사진 URL, 확인 시각, 사양 JSON.
 - `data/pc.db` / `retail_price_history`: SKU별 관측 가격 이력.
+- `data/price_history.db`: 화면의 가격 추이에 쓰는 SKU별 하루 한 개의 가격. [가격 추이](price-history.md) 참고.
 - `data/product_images/`: URL 해시로 중복 제거한 실제 사진 파일.
 - `data/retail_crawl_report.json`: 최근 실행의 수집·검증·누적 저장 수.
 

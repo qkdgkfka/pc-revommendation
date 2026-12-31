@@ -85,6 +85,7 @@ class RenderingRuntimeTests(unittest.TestCase):
                 'fg_calibration': [dict(paired_row(), technology_version='FSR 4')],
                 'fsr_support': {'starfield': {'fsr': True, 'fg': True, 'version': 'FSR 3'}}}
         with patch('rendering_calibration.calibration_data', return_value=data), \
+             patch('rendering_model.load_model', return_value=None), \
              patch('graphics_estimates.calibration_data', return_value=data):
             rows = {r['id']: r for r in graphics_scenarios({'id': 'gpu_rx7800xt'}, {}, 'starfield', '2160', native, lambda _: 40)}
         self.assertNotIn('fg2', rows)
@@ -121,6 +122,7 @@ class RenderingRuntimeTests(unittest.TestCase):
         with patch('rendering_calibration.calibration_data', return_value=empty), \
              patch('graphics_estimates.calibration_data', return_value=empty), \
              patch('graphics_estimates.graphics_measurements', return_value=()), \
+             patch('rendering_model.load_model', return_value=None), \
              patch('graphics_estimates.feature_support', return_value={'starfield': {'dlss': True, 'fg': True, 'mfg': True}}):
             rows = {r['id']: r for r in graphics_scenarios({'id': 'gpu_rtx5070'}, {}, 'starfield', '1440', native, lambda _: 60)}
         self.assertEqual(rows['upscale_unavailable']['unavailable_reason'], 'missing_evidence')

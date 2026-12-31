@@ -11,6 +11,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from hardware_facts import CHIPSETS, chipset_in, processor_in, processor_socket
 from server_catalogs import COMMON_GPU_MODEL_NUMBERS
 from product_parsing import (
     PRODUCT_VARIANT_TOKENS, canonical_name, clean_visible_text,
@@ -81,16 +82,25 @@ GPU_MAKER_LABELS: Dict[str, str] = {
 }
 
 def gpu_maker_normalize(value: Any) -> str:
-    text = normalize_text(strip_html(str(value or "")))
-    compact = re.sub(r"[^0-9a-z가-힣]+", "", text)
-    for key, aliases in GPU_MAKER_ALIASES.items():
-        for alias in aliases:
-            alias_norm = normalize_text(alias)
-            alias_compact = re.sub(r"[^0-9a-z가-힣]+", "", alias_norm)
-            if alias_norm and alias_norm in text:
-                return key
-            if alias_compact and alias_compact in compact:
-                return key
+    """Return the maker named first; its distributor may follow: "SAPPHIRE RX 9070 XT 이엠텍"."""
+    text = re.sub(r"[^0-9a-z가-힣]+", "", normalize_text(strip_html(str(value or ""))))
+    named = [(text.index(alias), key) for key, aliases in GPU_MAKER_ALIASES.items()
+             for alias in aliases if alias in text]
+    return min(named)[1] if named else ""
+
+# What gives away the chip of a graphics card, in either alphabet.
+_GPU_CHIP_WORDS = (
+    ("AMD", re.compile(r"radeon|라데온|\brx\s?\d{3,4}|\bamd\b")),
+    ("Intel", re.compile(r"\barc\b|\bintel\b|인텔")),
+    ("NVIDIA", re.compile(r"geforce|지포스|nvidia|엔비디아|quadro|쿼드로|\brtx\b|\b[rg]tx?\s?\d{3,4}")),
+)
+
+def gpu_vendor(name: Any, spec_text: Any = "") -> str:
+    """Return who made the chip, not the card. What the name says counts before the specification."""
+    for text in (normalize_text(name), normalize_text(spec_text)):
+        for vendor, words in _GPU_CHIP_WORDS:
+            if words.search(text):
+                return vendor
     return ""
 
 def normalize_gpu_maker_prefs(value: Any) -> List[str]:
@@ -185,35 +195,33 @@ def capacity_mb_from_text(text: Any) -> int:
     return max(valid) if valid else 0
 
 def infer_cpu_metadata(text: Any) -> Dict[str, Any]:
+    """Return the vendor and, where the model number settles it, the socket of a processor."""
     name = normalize_text(text)
-    result: Dict[str, Any] = {}
-    if "ryzen" in name or "amd" in name:
-        result["vendor"] = "AMD"
-        model = re.search(r"\b([56789]\d{3,4})(?:x3d|x|g|f)?\b", name, re.I)
-        model_number = safe_int(model.group(1), 0) if model else 0
-        if model_number >= 7000:
-            result["socket"] = "AM5"
-        elif model_number >= 1000:
-            result["socket"] = "AM4"
-    elif "intel" in name or "core" in name or "ultra" in name:
-        result["vendor"] = "Intel"
-        if "ultra" in name and re.search(r"\b[2-9]\d{2}[a-z]*\b", name):
-            result["socket"] = "LGA1851"
-        elif re.search(r"\bi[3579][ -]?(1[2-4]\d{3})[a-z]*\b", name, re.I):
-            result["socket"] = "LGA1700"
+    model = processor_in(text)
+    vendor = model.vendor if model else "AMD" if re.search(r"ryzen|라이젠|amd|threadripper|스레드리퍼|epyc", name) else (
+        "Intel" if re.search(r"intel|인텔|core|ultra|xeon|제온", name) else "")
+    result: Dict[str, Any] = {"vendor": vendor} if vendor else {}
+    socket = processor_socket(model)
+    if socket:
+        result["socket"] = socket
     return result
 
-def infer_mb_metadata(text: Any) -> Dict[str, Any]:
-    name = normalize_text(text)
-    result: Dict[str, Any] = {}
-    if re.search(r"\b(?:a520|b450|b550|x470|x570)\b", name, re.I):
-        result.update({"socket": "AM4", "ram_type": "DDR4"})
-    elif re.search(r"\b(?:a620|b650|b850|x670|x870)\b", name, re.I):
-        result.update({"socket": "AM5", "ram_type": "DDR5"})
-    elif re.search(r"\b(?:h610|b660|b760|z690|z790)\b", name, re.I):
-        result.update({"socket": "LGA1700", "ram_type": "DDR4" if "ddr4" in name else "DDR5"})
-    elif re.search(r"\b(?:b860|z890)\b", name, re.I):
-        result.update({"socket": "LGA1851", "ram_type": "DDR5"})
+_MEMORY_GENERATION = re.compile(r"(?<![a-z0-9])d(?:dr)?\s?([345])(?![0-9a-z])")
+
+def infer_mb_metadata(name: Any, spec_text: Any = "") -> Dict[str, Any]:
+    """Return the socket that the chipset belongs to and the memory, unless a board could be for either kind."""
+    chipset = CHIPSETS.get(chipset_in(name) or chipset_in(spec_text))
+    if chipset is None:
+        return {}
+    result: Dict[str, Any] = {"socket": chipset.socket}
+    if len(chipset.memory) == 1:
+        result["ram_type"] = chipset.memory[0]
+    else:
+        for text in (name, spec_text):
+            stated = {f"DDR{generation}" for generation in _MEMORY_GENERATION.findall(normalize_text(text))}
+            if len(stated) == 1:
+                result["ram_type"] = stated.pop()
+                break
     return result
 
 def infer_gpu_vram(text: Any) -> int:
@@ -221,17 +229,27 @@ def infer_gpu_vram(text: Any) -> int:
     valid = [value for value in values if 4 <= value <= 64]
     return max(valid) if valid else 0
 
-def infer_psu_watt(text: Any) -> int:
-    raw = clean_visible_text(text)
-    rated = re.search(r"(?:정격\s*출력|정격\s*파워|rated\s*power)\s*[:：]?\s*(\d{3,4})\s*w\b", raw, re.I)
-    if rated:
-        value = safe_int(rated.group(1), 0)
-        if 300 <= value <= 3000:
-            return value
-    cleaned = re.sub(r"\d{2,4}\s*[~∼\-–]\s*\d{3,4}\s*w\b", " ", raw, flags=re.I)
-    values = [safe_int(value, 0) for value in re.findall(r"\b(\d{3,4})\s*w\b", cleaned, re.I)]
-    valid = [value for value in values if 300 <= value <= 3000]
-    return max(valid) if valid else 0
+_WATT_RANGE = re.compile(r"\d{2,4}\s*w?\s*[~∼～\-–]\s*\d{3,4}\s*w\b", re.I)
+_RATED_WATT = re.compile(r"(?:정격\s*(?:출력|파워)?|rated\s*(?:power|output)?)\s*[:：]?\s*(\d{3,4})\s*w\b", re.I)
+_PLAIN_WATT = re.compile(r"(?<![\d.,~∼～\-–])(\d{3,4})\s*w(?![a-z0-9])", re.I)
+
+def infer_psu_watt(name: Any, spec_text: Any = "") -> int:
+    """Return the rated output of a power supply.
+
+    The name belongs to the product itself. Its specification also has filter
+    ranges such as 800~899W, and texts about other sizes further down: of the
+    plain values only the first one is that of the product.
+    """
+    title, spec = clean_visible_text(name), clean_visible_text(spec_text)
+    named = [safe_int(value, 0) for value in _PLAIN_WATT.findall(_WATT_RANGE.sub(" ", title))]
+    spec = _WATT_RANGE.sub(" ", spec)
+    rated = [safe_int(value, 0) for value in _RATED_WATT.findall(spec)][:1]
+    stated = [safe_int(value, 0) for value in _PLAIN_WATT.findall(spec)][:1]
+    for values in (named, rated, stated):
+        valid = [value for value in values if 150 <= value <= 3000]
+        if valid:
+            return min(valid)
+    return 0
 
 def infer_hdd_rpm(text: Any) -> int:
     match = re.search(r"\b(5400|5900|7200)\s*(?:rpm)?\b", clean_visible_text(text), re.I)

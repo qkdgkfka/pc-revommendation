@@ -45,10 +45,15 @@ _REJECTED_WORDS = {
     'case': ('파우치', '가방', '보호필름', '케이블', '쿨러', '팬', '스마트폰', '태블릿'),
     'software': ('강의', '책', '도서', '스티커', '키보드', '마우스'),
 }
-_USED_OR_MOBILE = ('중고', '리퍼', 'refurb', '노트북', 'sodimm', 'so-dimm')
+# A "스레드리퍼" is a processor and not refurbished.
+_USED_OR_MOBILE = re.compile(r'중고|(?<!스레드)리퍼|refurb|노트북|so-?dimm')
 _COMPLETE_PC = ('조립pc', '본체', '데스크탑', '노트북', '브라켓')
 _ACCESSORY = ('장착가이드', '브라켓', '변환', '연장', '외장', '도킹', '하드랙', '보관함', '액세서리', '악세서리')
-_DRIVE_ENCLOSURE = ('케이스', 'enclosure', 'usb')
+# The shops sort these under hard disks and SSDs.
+_NOT_A_DRIVE = ('케이스', 'enclosure', 'usb', '가이드', '핫스왑', 'hot-swap', '복사기', '삭제기', '파쇄기', '천공',
+                '프린터', 'dzonei')
+# "[ASUS] PRIME H810M-A + [INTEL] Ultra5 245K [결합할인]" costs as much as both, "(벌크 + 쿨러)" is one processor.
+_BUNDLE = re.compile(r'\+\s*\[|결합\s*할인|합본|필승\s*조합|\+[^+]*(?:지포스|라데온|프로세서)')
 
 # Prices that were calculated or taken from the reference catalogue, not seen at a shop.
 _NOT_OBSERVED = frozenset({'', 'catalog', 'catalog_search', 'catalog_fallback', 'danawa_search',
@@ -104,13 +109,13 @@ def danawa_url_rejected(part_type: Any, url: Any) -> bool:
 def market_component_name_valid(part_type: str, name: str) -> bool:
     """Reject used goods, complete computers and accessories."""
     lower = normalize_text(name)
-    if _has_any(lower, _USED_OR_MOBILE):
+    if _USED_OR_MOBILE.search(lower):
         return False
     if part_type == 'cpu':
         return not _has_any(lower, _COMPLETE_PC)
     if part_type in ('ram', 'storage', 'hdd', 'psu', 'case') and _has_any(lower, _ACCESSORY):
         return False
-    if part_type in ('storage', 'hdd') and _has_any(lower, _DRIVE_ENCLOSURE):
+    if part_type in ('storage', 'hdd') and _has_any(lower, _NOT_A_DRIVE):
         return False
     return not danawa_name_rejected(part_type, name, DANAWA_BROWSE_DEFAULT_QUERIES.get(part_type, ''))
 
@@ -135,6 +140,7 @@ def retail_quote_valid(part_type: str, query: str, item: Dict[str, Any]) -> bool
     name = item.get('product_name') or item.get('name') or ''
     url = item.get('url') or ''
     if not (LOWEST_PRICE <= safe_int(item.get('price'), 0) <= HIGHEST_PRICE
+            and not _BUNDLE.search(name)
             and market_product_url(url)
             and market_component_name_valid(part_type, name)
             and compatible_price_name(query, name)):

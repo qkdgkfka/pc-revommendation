@@ -1,9 +1,9 @@
 import React, { useId, useState } from "react";
 import { lowOneDetails } from "../../domain/lowOne.js";
 import { nonNegativeNumber as numeric } from "../../domain/numbers.js";
-import { safeExternalUrl as externalLink } from "../../domain/urls.js";
 import "./fps-results.css";
 import FpsValue from "./FpsValue.jsx";
+import { useReveal } from "../motion/motion.js";
 import BottleneckHelp from "./BottleneckHelp.jsx";
 import RayTracingPanel from "./RayTracingPanel.jsx";
 
@@ -26,7 +26,6 @@ const FORMAT = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
 
 function Evidence({ evidence }) {
   if (!evidence) return <p>이 옵션의 계산 근거 자료가 없습니다.</p>;
-  const source = externalLink(evidence.source_url);
   const minimum = numeric(evidence.range?.min);
   const maximum = numeric(evidence.range?.max);
   const notes = Array.isArray(evidence.notes)
@@ -54,14 +53,11 @@ function Evidence({ evidence }) {
           참고 예상 범위 {FORMAT.format(minimum)}–{FORMAT.format(maximum)} FPS
           <span className="fpr-range-note">
             {" "}
-            · 환경 차이를 고려한 범위이며 통계적 신뢰구간은 아닙니다.
+            {evidence.range_method === "hidden_measurement_error"
+              ? "· 학습에서 숨긴 실측 10건 중 9건이 들어온 오차 폭입니다."
+              : "· 환경 차이를 고려한 범위이며 통계적 신뢰구간은 아닙니다."}
           </span>
         </p>
-      ) : null}
-      {source ? (
-        <a href={source} target="_blank" rel="noopener noreferrer">
-          {evidence.source_title || "벤치마크 출처 확인"} ↗
-        </a>
       ) : null}
       {notes.length ? (
         <ul>
@@ -120,18 +116,6 @@ function RenderingModes({ fps }) {
   const generated = Boolean(row?.generated);
   const low =
     selected?.id === "native" ? lowOneDetails(fps).value : row?.low1_fps;
-  const sources = [
-    ...new Set(
-      [
-        ...(Array.isArray(row?.calibration_sources)
-          ? row.calibration_sources
-          : []),
-        row?.source_url,
-      ]
-        .map(externalLink)
-        .filter(Boolean),
-    ),
-  ];
   const minimum = numeric(row?.range?.min),
     maximum = numeric(row?.range?.max);
   return (
@@ -195,8 +179,8 @@ function RenderingModes({ fps }) {
           ) : null}
           {generated ? (
             <p className="fpr-footnote">
-              생성된 프레임을 포함한 표시 FPS는 입력 반응 속도나 실제 렌더링
-              성능과 다릅니다.
+              표시 FPS에는 생성된 프레임이 포함돼요. 조작 반응과 1% Low는 실제
+              렌더링 FPS를 따라가서 표시 FPS만큼 오르지 않아요.
             </p>
           ) : null}
           {minimum !== null && maximum !== null ? (
@@ -215,20 +199,6 @@ function RenderingModes({ fps }) {
             <p className="fpr-footnote">{row.support_note}</p>
           ) : null}
           {row.note ? <p className="fpr-footnote">{row.note}</p> : null}
-          {sources.length ? (
-            <div className="fpr-source-links">
-              {sources.map((source, index) => (
-                <a
-                  key={source}
-                  href={source}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  측정 출처 {index + 1} ↗
-                </a>
-              ))}
-            </div>
-          ) : null}
         </div>
       ) : (
         <p className="fpr-notice">렌더링 모드별 예상 성능 자료가 없습니다.</p>
@@ -380,6 +350,7 @@ export default function FpsPredictionResults({
   ramLabel,
 }) {
   const headingId = useId();
+  const sections = useReveal();
   const rows = OPTIONS.map(([key, label, english]) => ({
     key,
     label,
@@ -398,7 +369,7 @@ export default function FpsPredictionResults({
   const displayResolution =
     resolution === "2160" ? "4K 2160p" : `${resolution}p`;
   return (
-    <section className="fpr-results" aria-labelledby={headingId}>
+    <section ref={sections} className="fpr-results" aria-labelledby={headingId}>
       <header className="fpr-heading">
         <div>
           <p className="fpr-eyebrow">예측 결과</p>
@@ -522,7 +493,7 @@ export default function FpsPredictionResults({
       />
 
       <details className="fpr-evidence">
-        <summary>예측 근거와 옵션별 출처</summary>
+        <summary>옵션별 예측 근거</summary>
         <div className="fpr-evidence-options">
           {rows.map((row) => (
             <section className="fpr-evidence-option" key={row.key}>

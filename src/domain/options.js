@@ -4,6 +4,7 @@ export const GAME_CATEGORIES = [
   { id: "fps", label: "FPS / 경쟁" },
   { id: "openworld", label: "오픈월드" },
   { id: "aaa", label: "AAA 게임" },
+  { id: "subculture", label: "서브컬쳐" },
   { id: "game", label: "일반 게임" },
 ];
 

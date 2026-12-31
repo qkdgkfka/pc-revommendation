@@ -1,0 +1,408 @@
+/* The colours of a share price in Korea: red for a rise, blue for a fall. */
+:root {
+  --price-up: #c2483f;
+  --price-down: #346cb0;
+}
+.is-up {
+  --price-move: var(--price-up);
+}
+.is-down {
+  --price-move: var(--price-down);
+}
+.is-flat {
+  --price-move: var(--pc-muted);
+}
+
+.price-chart {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.price-chart svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.price-chart text {
+  fill: var(--pc-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.price-chart-grid {
+  stroke: var(--pc-soft);
+}
+.price-chart-line path {
+  fill: none;
+  stroke: var(--price-move);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.price-chart-line .is-dashed {
+  stroke-dasharray: 2 6;
+}
+.price-chart-line .price-chart-area {
+  fill: var(--price-move);
+  fill-opacity: 0.09;
+  stroke: none;
+}
+.price-chart-average {
+  stroke: var(--pc-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.price-chart .price-chart-average-label {
+  font-weight: 650;
+}
+.price-chart-dot {
+  fill: var(--price-move);
+  stroke: var(--pc-surface);
+  stroke-width: 1.5;
+}
+.price-chart-dot.is-estimated {
+  fill: var(--pc-surface);
+  stroke: var(--price-move);
+}
+.price-chart-now {
+  fill: var(--price-move);
+  stroke: var(--pc-surface);
+  stroke-width: 2;
+}
+.price-chart-now-label rect {
+  fill: var(--price-move);
+}
+.price-chart .price-chart-now-label text {
+  fill: var(--pc-surface);
+  font-weight: 700;
+}
+.price-chart .price-chart-extreme {
+  fill: var(--pc-ink);
+  font-weight: 600;
+  stroke: var(--pc-surface);
+  stroke-width: 4px;
+  paint-order: stroke;
+}
+.price-chart-crosshair {
+  stroke: var(--pc-muted);
+}
+.price-chart-reader {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--pc-radius-sm);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.price-chart-tooltip {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: 168px;
+  padding: 9px 12px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-sm);
+  background: var(--pc-surface);
+  box-shadow: var(--pc-shadow-popover);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.4;
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: none;
+}
+.price-chart-tooltip.is-below {
+  transform: translate(-50%, 16px);
+}
+.price-chart-tooltip strong {
+  color: var(--pc-ink);
+  font-size: var(--pc-text-md);
+}
+
+.price-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 750;
+  line-height: 1.4;
+}
+.price-verdict svg {
+  flex-shrink: 0;
+}
+.price-verdict.is-good {
+  color: var(--pc-success);
+}
+.price-verdict.is-usual {
+  color: var(--pc-blue);
+}
+.price-verdict.is-high {
+  color: var(--pc-danger);
+}
+.price-verdict.is-unknown {
+  color: var(--pc-muted);
+}
+
+.price-trend {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.price-summary {
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--pc-soft);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.price-summary.is-good {
+  background: #edf4f1;
+}
+.price-summary.is-usual {
+  background: var(--pc-blue-soft);
+}
+.price-summary.is-high {
+  background: #f8f0ef;
+}
+.price-summary .price-verdict {
+  font-size: var(--pc-text-lg);
+}
+.price-summary ul {
+  margin-top: 8px;
+  padding-left: 18px;
+  color: var(--pc-ink);
+}
+.price-scale {
+  margin-top: 42px;
+}
+.price-scale-track {
+  position: relative;
+  height: 6px;
+  margin-inline: 7px;
+  border-radius: 3px;
+  background: #cfd6e0;
+}
+/* The names stand above their marks. */
+.price-scale-track > * {
+  position: absolute;
+  bottom: 14px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  translate: -50%;
+}
+.price-scale-track > b {
+  color: var(--pc-ink);
+  font-weight: 700;
+}
+.price-scale-track > *::after {
+  content: "";
+  position: absolute;
+  bottom: -11px;
+  left: 50%;
+  translate: -50% 50%;
+}
+.price-scale-track > i::after {
+  width: 2px;
+  height: 14px;
+  background: var(--pc-muted);
+}
+.price-scale-track > b::after {
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--pc-surface);
+  border-radius: 50%;
+  background: var(--pc-ink);
+  box-shadow: 0 0 0 1px var(--pc-muted);
+}
+.price-scale dl {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+.price-scale dl div:last-child {
+  text-align: right;
+}
+.price-scale dt {
+  font-size: var(--pc-text-xs);
+}
+.price-scale dd {
+  color: var(--pc-ink);
+  font-weight: 650;
+}
+.price-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.price-change {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+}
+.price-change strong {
+  color: var(--price-move);
+  white-space: nowrap;
+}
+.price-periods .pc-button {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: var(--pc-text-xs);
+}
+.price-note {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.price-table summary {
+  width: fit-content;
+  color: var(--pc-blue);
+  font-size: var(--pc-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.price-table table,
+.build-prices {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pc-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.price-table table {
+  margin-top: 10px;
+}
+:is(.price-table, .build-prices) :is(th, td) {
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--pc-line);
+  text-align: right;
+  white-space: nowrap;
+}
+:is(.price-table, .build-prices) th:first-child {
+  text-align: left;
+}
+:is(.price-table, .build-prices) thead th {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 500;
+}
+:is(.price-table, .build-prices) tbody th {
+  font-weight: 500;
+}
+.price-missing,
+.price-loading {
+  display: grid;
+  place-items: center;
+  gap: 14px;
+  min-height: 220px;
+  padding: 24px;
+  border-radius: 12px;
+  background: var(--pc-soft);
+  color: var(--pc-muted);
+  text-align: center;
+  word-break: keep-all;
+}
+.price-loading,
+.build-trend.is-loading {
+  background: linear-gradient(
+    90deg,
+    var(--pc-soft) 25%,
+    var(--pc-line) 50%,
+    var(--pc-soft) 75%
+  );
+  background-size: 200% 100%;
+  animation: shim 1.6s ease-in-out infinite;
+}
+.price-loading {
+  min-height: 520px;
+}
+
+.build-trend {
+  min-width: 0;
+  margin-bottom: 18px;
+}
+.build-trend.is-loading {
+  height: 236px;
+  border-radius: 12px;
+}
+.build-trend header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: var(--pc-text-sm);
+}
+.build-trend-more {
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--pc-blue-soft);
+  color: var(--pc-blue);
+  font-size: var(--pc-text-xs);
+}
+.build-trend > p {
+  margin-top: 6px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.build-trend-total strong {
+  display: block;
+  color: var(--pc-ink);
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.8px;
+}
+.build-trend-total {
+  margin-bottom: 16px;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-sm);
+}
+.build-prices {
+  margin-top: 26px;
+}
+.build-prices caption {
+  padding-bottom: 6px;
+  font-size: var(--pc-text-md);
+  font-weight: 700;
+  text-align: left;
+}
+.build-prices tbody th {
+  white-space: normal;
+}
+.build-prices th b {
+  display: block;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  font-weight: 500;
+}
+.build-prices tfoot :is(th, td) {
+  border-bottom: 0;
+  font-weight: 700;
+}
+.build-prices :is(.is-up, .is-down) {
+  color: var(--price-move);
+}
+@media (max-width: 560px) {
+  .price-summary {
+    padding: 16px;
+  }
+  .price-periods {
+    width: 100%;
+  }
+  .price-scale dl {
+    font-size: var(--pc-text-xs);
+  }
+  .build-prices :is(th, td) {
+    padding-inline: 3px;
+    font-size: var(--pc-text-xs);
+  }
+}

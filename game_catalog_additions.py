@@ -10,6 +10,9 @@ SELECTION_SOURCES = {
     'kcd_review': 'https://www.techspot.com/review/2952-kingdom-come-deliverance-2-benchmark/',
     'intel_suite': 'https://download.intel.com/newsroom/2024/client-computing/Intel-Core-Ultra-Series-2-Media-Deck.pdf',
     'riot': 'https://www.leagueoflegends.com/en-sg/how-to-play/',
+    'hoyoverse': 'https://hsr.hoyoverse.com/',
+    'steam_store': 'https://store.steampowered.com/',
+    'new_subculture_games': 'https://zdnet.co.kr/view/?no=20261217095410',
 }
 
 # Store IDs also drive the existing artwork collector; aliases refer to the
@@ -39,9 +42,18 @@ _GAMES = [
     ('forza_horizon5', '포르자 호라이즌 5', 'Forza Horizon 5', 'sim', 'game', 1551360, 'intel_suite', ['포르자5', '포르자 호라이즌5', 'FH5']),
     ('shadow_of_tomb_raider', '섀도 오브 더 툼 레이더', 'Shadow of the Tomb Raider', 'aaa', 'aaa', 750920, 'intel_suite', ['섀도 오브 툼레이더', '쉐도우 오브 툼레이더', 'SOTTR']),
     ('control', '컨트롤', 'Control Ultimate Edition', 'aaa', 'aaa', 870780, 'intel_suite', ['Control']),
+    ('honkai_star_rail', '붕괴: 스타레일', 'Honkai: Star Rail', 'subculture', 'subculture', None, 'hoyoverse', ['스타레일', '붕괴 스타레일', '붕스', 'HSR']),
+    ('arknights_endfield', '명일방주: 엔드필드', 'Arknights: Endfield', 'subculture', 'subculture', 4732690, 'steam_store', ['엔드필드', '명일방주 엔드필드', 'Endfield']),
+    ('neverness_to_everness', '이환', 'Neverness to Everness', 'subculture', 'subculture', 4508340, 'steam_store', ['NTE', '이환 NTE']),
+    ('silver_palace', '실버 팰리스', 'Silver Palace', 'subculture', 'subculture', None, 'new_subculture_games', ['실버팰리스']),
+    ('azur_promilia', '아주르 프로밀리아', 'Azur Promilia', 'subculture', 'subculture', None, 'new_subculture_games', ['아주르프로밀리아']),
+    ('infinity_nikki', '인피니티 니키', 'Infinity Nikki', 'subculture', 'subculture', 3164330, 'steam_store', ['인피니티니키', '니키']),
+    ('duet_night_abyss', '듀엣 나이트 어비스', 'Duet Night Abyss', 'subculture', 'subculture', 3950020, 'steam_store', ['듀엣나이트어비스', 'DNA']),
+    ('seven_deadly_sins_origin', '일곱 개의 대죄: Origin', 'The Seven Deadly Sins: Origin', 'subculture', 'subculture', 3679080, 'steam_store', ['일곱 개의 대죄 오리진', '일곱개의 대죄 오리진', '칠대죄 오리진']),
 ]
 
-GROUPS = {'fps': 'FPS / 경쟁형', 'aaa': 'AAA / GOTY', 'openworld': '오픈월드', 'game': '일반 게임'}
+GROUPS = {'fps': 'FPS / 경쟁형', 'aaa': 'AAA / GOTY', 'openworld': '오픈월드',
+          'subculture': '서브컬쳐', 'game': '일반 게임'}
 ADDITIONAL_GAMES = [dict(id=key, label=label, english_title=title, genre=genre, category=category,
                          group=GROUPS[category], steam_app_id=app_id, aliases=[title, *aliases],
                          selection_source=SELECTION_SOURCES[source])
@@ -82,4 +94,12 @@ ADDITIONAL_FPS_PROFILES = {
     'forza_horizon5': _prior((1.34, 1.22, 1.02), .28, (300, 265, 220), .82),
     'shadow_of_tomb_raider': _prior((1.49, 1.35, 1.12), .30, (320, 285, 235), .80),
     'control': _prior((1.08, 1.00, .86), .18, (280, 250, 210), .77),
+    'honkai_star_rail': _prior((1.70, 1.52, 1.26), .22, (240, 215, 180), .80),
+    'arknights_endfield': _prior((1.35, 1.20, .96), .32, (215, 195, 165), .72),
+    'neverness_to_everness': _prior((.80, .74, .62), .40, (185, 165, 140), .66, True),
+    'silver_palace': _prior((.85, .79, .70), .48, (175, 160, 135), .55, True),
+    'azur_promilia': _prior((1.10, 1.00, .82), .46, (185, 165, 140), .58),
+    'infinity_nikki': _prior((.95, .87, .72), .36, (190, 170, 145), .70, True),
+    'duet_night_abyss': _prior((1.25, 1.13, .94), .30, (225, 200, 170), .76),
+    'seven_deadly_sins_origin': _prior((.88, .81, .67), .38, (185, 165, 140), .70, True),
 }

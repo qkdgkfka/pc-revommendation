@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pcbuilder import database, fps, games, recommendation
+from pcbuilder import database, fps, frame_rate_model, games, recommendation
+import rendering_model
 from server_catalogs import GAME_OPTIONS, GAME_FPS_PROFILES
 from game_catalog_extended import EXTENDED_GAMES, EXTENDED_FPS_PROFILES
 from scripts.sync_game_options import frontend_game_options
@@ -16,6 +17,13 @@ ADDED_IDS = {
     'stalker2', 'delta_force', 'jedi_survivor', 'plague_tale_requiem', 'dragon_age_veilguard',
     'war_thunder', 'spider_man_remastered', 'kingdom_come_deliverance2', 'league_of_legends',
     'forza_horizon5', 'shadow_of_tomb_raider', 'control',
+    'honkai_star_rail', 'arknights_endfield', 'neverness_to_everness', 'silver_palace', 'azur_promilia',
+    'infinity_nikki', 'duet_night_abyss', 'seven_deadly_sins_origin',
+}
+SUBCULTURE_IDS = {
+    'genshin_impact', 'wuthering_waves', 'zenless_zone_zero', 'honkai_star_rail', 'arknights_endfield',
+    'neverness_to_everness', 'silver_palace', 'azur_promilia', 'infinity_nikki', 'duet_night_abyss',
+    'seven_deadly_sins_origin',
 }
 
 LEGACY_IDS = ADDED_IDS | {
@@ -40,7 +48,7 @@ class ExpandedGameCatalogTests(unittest.TestCase):
             if game['id'] not in ADDED_IDS | set(EXTENDED_FPS_PROFILES):
                 continue
             with self.subTest(game=game['id']):
-                self.assertIn(game['category'], {'fps', 'aaa', 'openworld', 'game'})
+                self.assertIn(game['category'], {'fps', 'aaa', 'openworld', 'subculture', 'game'})
                 self.assertEqual(game['id'], games.normalized_game_key(game['label']))
                 profile = GAME_FPS_PROFILES[game['id']]
                 self.assertEqual({'1080', '1440', '2160'}, set(profile['scale']))
@@ -50,6 +58,12 @@ class ExpandedGameCatalogTests(unittest.TestCase):
                 self.assertGreater(profile['cpu_weight'], 0)
                 self.assertTrue(0 < profile['low1'] <= 1)
                 self.assertEqual('unmeasured_workload_prior', profile['model_basis'])
+
+    def test_subculture_games_have_a_category_of_their_own(self):
+        listed = {game['id']: game for game in GAME_OPTIONS if game['category'] == 'subculture'}
+        self.assertEqual(SUBCULTURE_IDS, set(listed))
+        self.assertEqual({'서브컬쳐'}, {game['group'] for game in listed.values()})
+        self.assertEqual(SUBCULTURE_IDS, {game['id'] for game in GAME_OPTIONS if game['genre'] == 'subculture'})
 
     def test_reference_identity_is_unique_and_does_not_claim_benchmarks_or_features(self):
         self.assertEqual(len(EXTENDED_GAMES), len({r['english_title'].casefold() for r in EXTENDED_GAMES}))
@@ -74,7 +88,8 @@ class ExpandedGameCatalogTests(unittest.TestCase):
         for name, key in [('롤', 'league_of_legends'), ('LoL', 'league_of_legends'),
                           ('Path of Exile 2', 'path_of_exile2'), ('POE2', 'path_of_exile2'),
                           ('킹덤컴2', 'kingdom_come_deliverance2'), ('Monster Hunter Wilds', 'monster_hunter_wilds'),
-                          ('GTA V', 'gta5_legacy'), ('Shadow of the Tomb Raider', 'shadow_of_tomb_raider')]:
+                          ('GTA V', 'gta5_legacy'), ('젠존제', 'zenless_zone_zero'), ('스타레일', 'honkai_star_rail'),
+                          ('NTE', 'neverness_to_everness'), ('실버팰리스', 'silver_palace'), ('Shadow of the Tomb Raider', 'shadow_of_tomb_raider')]:
             with self.subTest(name=name):
                 self.assertEqual(key, games.normalized_game_key(name))
                 self.assertEqual(key, recommendation.RecommendationRequest.from_payload({'game': name}).game)
@@ -102,10 +117,12 @@ class ExpandedGameCatalogTests(unittest.TestCase):
                             self.assertFalse(result['benchmark_source_url'])
                             self.assertIn('실측 자료 없음', result['fps_source_label'])
                         if game in EXTENDED_FPS_PROFILES:
-                            self.assertEqual('model_estimate', result['fps_source'])
+                            measured = frame_rate_model.load_model()['games'][game]['measurements']
+                            self.assertEqual('benchmark_calibrated' if measured else 'model_estimate', result['fps_source'])
                             self.assertTrue(result['low1_is_estimated'])
+                            supported = rendering_model.measured_features(game)
                             for mode in result['graphics_modes']:
-                                if mode['id'] != 'native':
+                                if mode['id'] != 'native' and not supported:
                                     self.assertFalse(mode['supported'])
                                     self.assertIsNone(mode['avg_fps'])
             self.assertGreater(len(values), 24)

@@ -177,23 +177,38 @@
   {
     "id": "genshin_impact",
     "label": "원신",
-    "group": "일반 게임",
-    "category": "game",
-    "genre": "subculture"
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Genshin Impact"
+    ],
+    "english_title": "Genshin Impact"
   },
   {
     "id": "wuthering_waves",
     "label": "명조: 워더링 웨이브",
-    "group": "일반 게임",
-    "category": "game",
-    "genre": "subculture"
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Wuthering Waves",
+      "명조"
+    ],
+    "english_title": "Wuthering Waves"
   },
   {
     "id": "zenless_zone_zero",
     "label": "젠레스 존 제로",
-    "group": "일반 게임",
-    "category": "game",
-    "genre": "subculture"
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Zenless Zone Zero",
+      "젠존제",
+      "ZZZ"
+    ],
+    "english_title": "Zenless Zone Zero"
   },
   {
     "id": "lostark",
@@ -624,6 +639,117 @@
     ],
     "english_title": "Control Ultimate Edition",
     "steam_app_id": 870780
+  },
+  {
+    "id": "honkai_star_rail",
+    "label": "붕괴: 스타레일",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Honkai: Star Rail",
+      "스타레일",
+      "붕괴 스타레일",
+      "붕스",
+      "HSR"
+    ],
+    "english_title": "Honkai: Star Rail"
+  },
+  {
+    "id": "arknights_endfield",
+    "label": "명일방주: 엔드필드",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Arknights: Endfield",
+      "엔드필드",
+      "명일방주 엔드필드",
+      "Endfield"
+    ],
+    "english_title": "Arknights: Endfield",
+    "steam_app_id": 4732690
+  },
+  {
+    "id": "neverness_to_everness",
+    "label": "이환",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Neverness to Everness",
+      "NTE",
+      "이환 NTE"
+    ],
+    "english_title": "Neverness to Everness",
+    "steam_app_id": 4508340
+  },
+  {
+    "id": "silver_palace",
+    "label": "실버 팰리스",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Silver Palace",
+      "실버팰리스"
+    ],
+    "english_title": "Silver Palace"
+  },
+  {
+    "id": "azur_promilia",
+    "label": "아주르 프로밀리아",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Azur Promilia",
+      "아주르프로밀리아"
+    ],
+    "english_title": "Azur Promilia"
+  },
+  {
+    "id": "infinity_nikki",
+    "label": "인피니티 니키",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Infinity Nikki",
+      "인피니티니키",
+      "니키"
+    ],
+    "english_title": "Infinity Nikki",
+    "steam_app_id": 3164330
+  },
+  {
+    "id": "duet_night_abyss",
+    "label": "듀엣 나이트 어비스",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "Duet Night Abyss",
+      "듀엣나이트어비스",
+      "DNA"
+    ],
+    "english_title": "Duet Night Abyss",
+    "steam_app_id": 3950020
+  },
+  {
+    "id": "seven_deadly_sins_origin",
+    "label": "일곱 개의 대죄: Origin",
+    "group": "서브컬쳐",
+    "category": "subculture",
+    "genre": "subculture",
+    "aliases": [
+      "The Seven Deadly Sins: Origin",
+      "일곱 개의 대죄 오리진",
+      "일곱개의 대죄 오리진",
+      "칠대죄 오리진"
+    ],
+    "english_title": "The Seven Deadly Sins: Origin",
+    "steam_app_id": 3679080
   },
   {
     "id": "call_of_duty_warzone",

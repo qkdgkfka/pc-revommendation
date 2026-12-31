@@ -72,20 +72,27 @@ try {
   await selectPart("GPU");
   await selectPart("RAM");
   await page.locator('#csResRow [data-res="1440"]').click();
-  await selectGame("expedition33");
+  const [first] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/estimate-fps") &&
+        response.request().postDataJSON().game === "expedition33",
+    ),
+    selectGame("expedition33"),
+  ]);
+  const { fps: nvidia } = await first.json();
   let panel = await details();
   await expect(
     panel.locator(".graphics-mode").filter({ hasText: "DLSS Quality" }).first(),
   ).toContainText("74 FPS");
   await expect(panel.locator(".graphics-mode").first()).toContainText("실측");
-  await expect(panel).toContainText("131.8 FPS");
-  await expect(panel).toContainText("237.1 FPS");
-  await expect(
-    panel.getByRole("link", { name: "측정 출처", exact: true }).first(),
-  ).toHaveAttribute(
-    "href",
-    "https://www.thefpsreview.com/2025/11/17/overclocking-nvidia-geforce-rtx-5070/3/",
-  );
+  for (const id of ["fg2", "mfg4"]) {
+    const mode = nvidia.graphics_modes.find((row) => row.id === id);
+    expect(mode.supported).toBe(true);
+    await expect(panel).toContainText(mode.avg_fps + " FPS");
+  }
+  await expect(panel).toContainText("1% Low");
+  await expect(panel.getByRole("link")).toHaveCount(0);
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({
     path: screenshotPath("rendering-dlss"),
@@ -142,7 +149,7 @@ try {
           "separate FG2 and MFG4 estimates",
           "FSR3 uses AMD evidence",
           "FSR has no NVIDIA MFG option",
-          "mobile details and source links",
+          "mobile details without source links",
         ],
       },
       null,

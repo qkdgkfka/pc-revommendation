@@ -33,10 +33,11 @@ def _resolution_curve(anchor, target, rows, target_gpu):
     """
     if anchor['gpu_id'] != target_gpu['id']:
         return None
+    context = review_context(anchor)
     peers = [row for row in rows
-             if review_context(row) == review_context(anchor)
-             and row['gpu_id'] == anchor['gpu_id']
-             and row['cpu_id'] == anchor['cpu_id']]
+             if row['gpu_id'] == anchor['gpu_id']
+             and row['cpu_id'] == anchor['cpu_id']
+             and review_context(row) == context]
     lower = [row for row in peers if int(row['resolution']) < int(target)]
     upper = [row for row in peers if int(row['resolution']) > int(target)]
     if not lower or not upper:
@@ -76,7 +77,9 @@ def paired_transfer(anchor, axis, target, rows, gpu_index, target_gpu):
     fixed = 'resolution' if axis == 'cpu_id' else 'cpu_id'
     source, destination = {}, {}
     for row in rows:
-        if review_context(row) != context or row[fixed] != anchor[fixed]:
+        # The context takes longest to compare, so it comes last.
+        if (row[fixed] != anchor[fixed] or row[axis] not in (anchor[axis], target)
+                or review_context(row) != context):
             continue
         if row[axis] == anchor[axis]:
             source[row['gpu_id']] = row

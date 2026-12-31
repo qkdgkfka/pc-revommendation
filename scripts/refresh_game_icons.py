@@ -37,7 +37,9 @@ PAGES={"valorant":"https://playvalorant.com/en-us/","csgo":"https://blog.counter
        "alan_wake2":"https://www.alanwake.com/"}
 STEAM.update({game['id']: game['steam_app_id'] for game in ADDITIONAL_GAMES if game.get('steam_app_id')})
 PAGES['league_of_legends'] = 'https://www.leagueoflegends.com/en-us/'
-APPLE={"genshin_impact":1517783697,"zenless_zone_zero":1606356401}
+APPLE={"genshin_impact":1517783697,"zenless_zone_zero":1606356401,"honkai_star_rail":1599719154,
+       "silver_palace":6758292278,"azur_promilia":6754899430}
+APPLE_COUNTRY={"azur_promilia":"kr"}  # Not every publisher sells in the American store.
 def fetch(url):
     return download_source(url, timeout=25).data
 DIRECT={
@@ -55,8 +57,9 @@ def collect(game):
         if not response.get("success"):raise ValueError("Store unavailable")
         data=response["data"];url=data["header_image"];name=data["name"]
     elif game in APPLE:
-        page="https://apps.apple.com/app/id"+str(APPLE[game])
-        data=json.loads(fetch("https://itunes.apple.com/lookup?id="+str(APPLE[game])))["results"][0]
+        country=APPLE_COUNTRY.get(game,"us")
+        page="https://apps.apple.com/"+country+"/app/id"+str(APPLE[game])
+        data=json.loads(fetch("https://itunes.apple.com/lookup?id="+str(APPLE[game])+"&country="+country))["results"][0]
         url=data["artworkUrl100"];name=data["trackName"]
     else:
         page=PAGES[game];s=BeautifulSoup(fetch(page),"html.parser")

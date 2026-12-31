@@ -52,9 +52,14 @@ def ray_tracing_scenario(gpu, cpu, game, resolution, fps):
         scale = min(1.0, target / row['native_fps'])
     cap = positive(fps.get('frame_cap')) or math.inf
     off, on = min(row['native_fps'] * scale, cap), min(row['rt_fps'] * scale, cap)
-    low = positive(row.get('low1_fps')) if same_cpu else None
-    off_low = positive(row.get('native_low1_fps')) if same_cpu else None
-    return dict(id='rt', label='RT 켬 · 원문 설정', supported=True, game_supported=True,
+    low, off_low = positive(row.get('low1_fps')), positive(row.get('native_low1_fps'))
+    if not same_cpu:
+        # Another processor paces the frames differently: never more evenly than it does without ray tracing.
+        low1 = positive((fps.get('low1_by_option') or {}).get(row['preset']))
+        steadiness = low1 / target if low1 else None
+        low = on * min(steadiness, low / row['rt_fps']) if low and steadiness else None
+        off_low = off * min(steadiness, off_low / row['native_fps']) if off_low and steadiness else None
+    return dict(id='rt', label='RT 켬 · 테스트 설정', supported=True, game_supported=True,
                 avg_fps=round(on, 1), render_fps=round(on, 1), rt_off_fps=round(off, 1),
                 low1_fps=round(min(low, on), 1) if low else None,
                 rt_off_low1_fps=round(min(off_low, off), 1) if off_low else None,

@@ -1,5 +1,4 @@
 import { nonNegativeNumber as numeric } from "./numbers.js";
-import { safeExternalUrl } from "./urls.js";
 
 /** Display only returned 1% Low evidence; average FPS is never a substitute. */
 export function lowOneDetails(fps, option = "high") {
@@ -15,12 +14,12 @@ export function lowOneDetails(fps, option = "high") {
     {
       measured: "실측 참고",
       interpolated: "실측 기반 추정",
+      cross_game: "다른 게임의 실측 기반 추정",
       unavailable: "자료 없음",
       estimated: "추정값 · 보정 근거 확인 필요",
     }[method] || "추정값 · 보정 근거 확인 필요";
   const minimum = numeric(evidence.low1_range?.min);
   const maximum = numeric(evidence.low1_range?.max);
-  const sourceUrl = safeExternalUrl(evidence.low1_source_url);
   return {
     value,
     method,
@@ -38,8 +37,6 @@ export function lowOneDetails(fps, option = "high") {
         ? { min: minimum, max: maximum }
         : null,
     confidence: evidence.low1_confidence,
-    sourceUrl: value !== null ? sourceUrl : "",
-    sourceTitle: evidence.low1_source_title || "1% Low 측정 출처",
     referencePreset: evidence.low1_reference_preset,
     referenceResolution: evidence.low1_reference_resolution,
   };

@@ -31,7 +31,7 @@ FIELDS = {
     'storage': [
         ('manufacturer', '제조사'), ('form_factor', '크기 / 형태'), ('interface', '인터페이스'), ('protocol', '프로토콜'),
         ('capacity_gb', '용량'), ('nand', 'NAND 유형'), ('nand_structure', 'NAND 구조'), ('dram', 'DRAM 캐시'),
-        ('read_range', '순차 읽기 · MB/s'), ('write_range', '순차 쓰기 · MB/s'),
+        ('read_range', '순차 읽기 (MB/s)'), ('write_range', '순차 쓰기 (MB/s)'),
     ],
     'psu': [
         ('manufacturer', '제조사'), ('form_factor', '파워 규격'), ('watt_range', '정격 출력'),
@@ -42,6 +42,8 @@ FIELDS = {
         ('manufacturer', '제조사'), ('usage', '사용 용도'), ('form_factor', '크기'), ('capacity_gb', '용량'),
         ('interface', '인터페이스'), ('rpm', '회전수'), ('cache_mb', '캐시'),
     ],
+    'case': [('manufacturer', '제조사'), ('boards', '지원 메인보드'), ('size', '크기'), ('color', '색상')],
+    'software': [('manufacturer', '제조사'), ('license', '라이선스')],
 }
 LABELS = {
     'Intel': 'Intel CPU용', 'AMD': 'AMD CPU용', 'Desktop': '데스크톱', 'Laptop': '노트북', 'Server': '서버',
@@ -50,22 +52,26 @@ LABELS = {
     'Red': '레드', '2.5-inch': '2.5인치', '3.5-inch': '3.5인치', 'AIC': 'PCIe 카드',
 }
 _VALUE_TEMPLATES = {
-    'manufacturer': '{}', 'gpu_vendor': '{}', 'speed': '{}MT/s', 'cl': 'CL{}', 'voltage': '{}V', 'rpm': '{} RPM',
+    'manufacturer': '{}', 'gpu_vendor': '{}', 'rating': '{}', 'speed': '{}MT/s', 'cl': 'CL{}', 'voltage': '{}V', 'rpm': '{} RPM',
     'cache_mb': '{}MB', 'cores': '{}코어', 'threads': '{}스레드',
 }
-# Common choices come first; everything else follows by number of products.
+# Common choices come first; everything else follows by number of products. The interface
+# shows the first few of them, and puts numbers in their order.
+_BOARD_SIZES = ['E-ATX', 'ATX', 'M-ATX', 'Mini-ITX']
 _PREFERRED_VALUES = {
     'cpu_family': ['Core Ultra', 'Core i5', 'Core i7', 'Core i9', 'Ryzen 5', 'Ryzen 7', 'Ryzen 9'],
     'generation': ['Intel 14', 'Intel 13', 'Intel 12', 'Ryzen 9000', 'Ryzen 8000', 'Ryzen 7000', 'Ryzen 5000'],
     'cores': ['6', '8', '12', '14', '16', '24'],
     'threads': ['12', '16', '20', '24', '28', '32'],
     'speed': ['6000', '5600', '6400', '7200', '3600', '3200'],
-    'manufacturer': ['ASUS', 'MSI', 'GIGABYTE', 'ASRock', 'Samsung', 'SK hynix', 'Micron', 'Seagate',
-                     'Western Digital'],
+    'manufacturer': ['Samsung', 'SK hynix', 'Western Digital', 'Micron', 'Seagate'],
+    'form_factor': _BOARD_SIZES,
+    'boards': _BOARD_SIZES,
+    'size': ['빅타워', '미들타워', '미니타워'],
 }
 _PREFERRED_ELSEWHERE = [
     'AM5', 'LGA1851', 'LGA1700', 'AM4', 'DDR5', 'DDR4', 'Intel', 'AMD', 'B850', 'B650', 'B760', 'B860', 'Z890',
-    'X870', '32', '16', '64', '2000', '1000',
+    'X870',
 ]
 _UNRANKED = 100
 

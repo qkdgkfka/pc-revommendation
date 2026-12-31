@@ -7,7 +7,10 @@ __pycache__/
 venv/
 .gjc/
 *.log
-data/market_cache.json
+data/market_cache*.json
+# Measurements of review sites: for training on this computer only, never published.
+data/frame_rate_training.json.gz
+data/price_history.db*
 data/*.tmp
 
 data/product_images/

@@ -11,6 +11,8 @@ import {
 } from "../../domain/products.js";
 import { pricePerFrame, workScore } from "../../domain/performance.js";
 import { ProductImage } from "../ProductImage.jsx";
+import AnimatedNumber from "../motion/AnimatedNumber.jsx";
+import BuildChecks from "../BuildChecks.jsx";
 import { Compatibility } from "../Compatibility.jsx";
 
 const h = React.createElement;
@@ -81,7 +83,7 @@ function cartDisplayName(part, type) {
     .replace(/\bD[567](?:X)?\b/gi, "");
   return short.replace(/\s+/g, " ").trim() || full;
 }
-function Cart({ parts }) {
+function Cart({ parts, onOpen }) {
   const { state, store } = useApp([
     "builderPart",
     "selected",
@@ -89,6 +91,7 @@ function Cart({ parts }) {
     "csRes",
     "csWork",
     "fps",
+    "partsCheck",
   ]);
   const selected = Object.values(parts).filter(Boolean);
   const total = selected.reduce((sum, p) => sum + (effectivePrice(p) || 0), 0);
@@ -112,7 +115,7 @@ function Cart({ parts }) {
         "전체 비우기",
       ),
     ),
-    h(Compatibility, { parts }),
+    h(Compatibility, { parts, check: state.partsCheck }),
     h(
       "div",
       { className: "pc-cart-rows", id: "buildCart" },
@@ -170,6 +173,17 @@ function Cart({ parts }) {
                 h(
                   Button,
                   {
+                    className: "pc-cart-detail",
+                    "aria-label": meta.label + " 상세 보기와 가격 추이",
+                    "aria-haspopup": "dialog",
+                    onClick: () => onOpen({ part, type: meta.key }),
+                  },
+                  h(Icon, { name: "trend", size: 15 }),
+                  "가격 추이",
+                ),
+                h(
+                  Button,
+                  {
                     className: "pc-icon-button",
                     "aria-label": meta.label + " 선택 해제",
                     onClick: () => store.clearProduct(meta.key),
@@ -185,8 +199,29 @@ function Cart({ parts }) {
       "div",
       { className: "pc-cart-total" },
       h("span", null, "부품 합계"),
-      h("strong", null, money(total) + (unknown ? " + 미확인" : "")),
+      h(
+        "strong",
+        null,
+        h(AnimatedNumber, { value: total, from: total, format: money }),
+        unknown ? " + 미확인" : "",
+      ),
     ),
+    h(BuildChecks, state.partsCheck.data || {}),
+    state.partsCheck.error
+      ? h(
+          "p",
+          { className: "pc-cart-note", role: "status" },
+          "파워 용량과 호환성을 확인하지 못했습니다. ",
+          h(
+            Button,
+            {
+              className: "pc-text-button",
+              onClick: () => store.checkParts(true),
+            },
+            "다시 확인",
+          ),
+        )
+      : null,
     h("p", { className: "pc-cart-note" }, buildPriceNote(parts)),
     h("p", { className: "pc-cart-note" }, buildValueText(state)),
   );

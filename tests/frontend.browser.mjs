@@ -173,7 +173,7 @@ const fps = {
   fps_by_option: { low: 160, medium: 120, high: 80 },
   fps_source_label: "실측 기반 보정 추정",
   preset_comparison_note:
-    "옵션별 테스트 출처나 환경이 달라 FPS를 직접 비교하기 어려울 수 있습니다.",
+    "옵션별 테스트 환경이 달라 FPS를 직접 비교하기 어려울 수 있습니다.",
   graphics_modes: [
     {
       id: "upscale",
@@ -657,10 +657,7 @@ try {
   await expect(page.locator(".graphics-panel")).toContainText(
     "다른 게임의 실측 기준",
   );
-  await expect(page.locator(".graphics-panel a")).toHaveAttribute(
-    "href",
-    "https://www.computerbase.de/artikel/grafikkarten/nvidia-geforce-rtx-5090-test.91081/seite-8",
-  );
+  await expect(page.locator(".graphics-panel a")).toHaveCount(0);
   fpsResult = {
     ...fps,
     graphics_modes: [
@@ -805,7 +802,9 @@ try {
   ).toHaveAttribute("aria-pressed", "true");
   await page.locator(".card.low .part-row").first().hover();
   await expect(page.locator(".part-preview-popover")).toBeVisible();
-  await expect(page.locator(".part-preview-popover .preview-source")).toHaveCount(0);
+  await expect(
+    page.locator(".part-preview-popover .preview-source"),
+  ).toHaveCount(0);
   await expect(page.locator(".part-row .price-provenance")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".part-preview-popover")).toHaveCount(0);

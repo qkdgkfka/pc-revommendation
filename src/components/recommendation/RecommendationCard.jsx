@@ -2,8 +2,10 @@ import React from "react";
 import { useApp } from "../../state/context.jsx";
 import { BUILDER_PARTS, money, effectivePrice } from "../../domain/products.js";
 import { pricePerFrame } from "../../domain/performance.js";
-import { Compatibility } from "../Compatibility.jsx";
+import AnimatedNumber from "../motion/AnimatedNumber.jsx";
+import BuildChecks from "../BuildChecks.jsx";
 import { FpsChart, WorkChart } from "../Charts.jsx";
+import BuildPriceTrend from "./BuildPriceTrend.jsx";
 import RecommendationPart from "./RecommendationPart.jsx";
 
 const TIERS = {
@@ -66,7 +68,9 @@ export default function RecommendationCard({ tier, result, input }) {
         {result.tier_upgrade?.summary ? (
           <p className="chart-note">{result.tier_upgrade.summary}</p>
         ) : null}
-        <strong className="tier-badge">{money(total)}</strong>
+        <strong className="tier-badge">
+          <AnimatedNumber value={total} format={money} />
+        </strong>
         <span className="ai-price-caption">
           부품 합계{missing ? " · 미확인 가격 제외" : ""}
         </span>
@@ -78,6 +82,7 @@ export default function RecommendationCard({ tier, result, input }) {
           </p>
         ) : null}
       </header>
+      <BuildPriceTrend title={presentation.title} parts={parts} />
       <div className="ai-parts">
         {BUILDER_PARTS.filter((meta) => parts[meta.key]).map((meta) => (
           <RecommendationPart
@@ -88,7 +93,7 @@ export default function RecommendationCard({ tier, result, input }) {
           />
         ))}
       </div>
-      <Compatibility parts={parts} />
+      <BuildChecks compatibility={result.compatibility} power={result.power} />
       {result.same_configuration ? (
         <p className="chart-note">
           추가 업그레이드 후보가 없어 앞 등급과 동일한 구성입니다.

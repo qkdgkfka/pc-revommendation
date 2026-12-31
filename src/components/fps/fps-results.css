@@ -156,7 +156,7 @@
   background: var(--pc-blue);
 }
 .fpr-legend span:last-child i {
-  background: #85acd9;
+  background: #6ea2d5;
 }
 .fpr-table {
   width: 100%;
@@ -207,7 +207,7 @@
   border-radius: inherit;
 }
 .fpr-bar-low > span {
-  background: #85acd9;
+  background: #6ea2d5;
 }
 .fpr-notice {
   margin: 12px 0 0;
@@ -385,18 +385,6 @@
   color: var(--pc-ink);
   font-weight: 600;
   line-height: 1.7;
-}
-.fpr-source-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 10px;
-}
-.fpr-source-links a {
-  color: var(--pc-blue);
-  font-size: var(--pc-text-xs);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .fpr-unavailable {
   margin-top: 14px;

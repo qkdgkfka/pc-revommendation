@@ -31,6 +31,9 @@ _BENCHMARK_NAMES = {
     'black_myth_wukong': {'black_myth_wu_kong'},
     'hogwarts_legacy': {'hogwarts'},
     'zenless_zone_zero': {'zzz', 'zenlesszonezero'},
+    'honkai_star_rail': {'honkai_starrail', 'star_rail', 'hsr'},
+    'arknights_endfield': {'endfield'},
+    'neverness_to_everness': {'nte'},
 }
 
 _GENRE_SPEED = {
@@ -50,7 +53,14 @@ _GENRE_AND_SPEED: Dict[str, Tuple[str, float]] = {
     'baldurs_gate3': ('rpg', 0.70),
     'msfs2024': ('sim', 0.34),
 }
-_FRAME_CAPS = {'elden_ring': 60.0, 'genshin_impact': 60.0}
+# The highest frame rate that a game itself allows, however fast the computer is. A limit that its menu can lift does
+# not belong here. The sources are listed in docs/learned-performance-models.md.
+_FRAME_CAPS = {
+    'need_for_speed_rivals': 30.0, 'south_park_the_stick_of_truth': 30.0, 'undertale': 30.0,
+    'dark_souls': 60.0, 'dark_souls_ii': 60.0, 'dark_souls_iii': 60.0, 'elden_ring': 60.0, 'factorio': 60.0,
+    'genshin_impact': 60.0, 'sekiro_shadows_die_twice': 60.0, 'tekken_7': 60.0, 'the_binding_of_isaac_rebirth': 60.0,
+    'honkai_star_rail': 60.0, 'neverness_to_everness': 120.0, 'wuthering_waves': 120.0, 'apex': 300.0, 'overwatch2': 600.0,
+}
 
 # The 1% low that feels smooth, relative to the average, by the first matching genre.
 _SMOOTH_LOW1 = (
@@ -107,13 +117,22 @@ def game_genre_for_id(game: Any) -> str:
     return normalize_text(listed or game_profile(key)[0]) or 'default'
 
 
+def frame_cap(key: str) -> Optional[float]:
+    """Return the highest frame rate that a game allows, given its id in the catalogue."""
+    return _FRAME_CAPS.get(key)
+
+
 def game_frame_cap(game: Any) -> Optional[float]:
-    return _FRAME_CAPS.get(normalized_game_key(game))
+    return frame_cap(normalized_game_key(game))
+
+
+def display_target(refresh: int, cap: Optional[float]) -> float:
+    """Return the frame rate that fills the display, as far as the game allows it."""
+    return min(float(refresh), cap or math.inf)
 
 
 def target_fps_for_game(refresh: int, game: str) -> float:
-    """Return the frame rate that fills the display, as far as the game allows it."""
-    return min(float(refresh), game_frame_cap(game) or math.inf)
+    return display_target(refresh, game_frame_cap(game))
 
 
 def low1_ratio_for_genres(genres: Iterable[str]) -> float:

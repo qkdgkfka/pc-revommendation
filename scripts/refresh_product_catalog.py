@@ -11,10 +11,11 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from market_catalog import PART_TYPES, saved_products  # noqa: E402
+from market_catalog import DATA_DIR, PART_TYPES, saved_products  # noqa: E402
 from pcbuilder.quote_rules import retail_quote_valid, verified_price_info  # noqa: E402
 from pcbuilder.product_browser import market_products_response  # noqa: E402
 from pcbuilder.runtime import DB_PATH  # noqa: E402
+from price_history import record_prices  # noqa: E402
 from product_images import fetch_product_image, fetch_product_page_image, retailer_image_url  # noqa: E402
 from product_metadata import query_model_name  # noqa: E402
 from retail_database import read_products, save_products  # noqa: E402
@@ -91,6 +92,7 @@ def main():
     products, failures = collect(searches(args), args.source)
     report = {'before': before, 'fetched': {}, 'verified': {}, 'photo_failed': {}, 'external_failures': failures}
     for kind, rows in products.items():
+        record_prices(DATA_DIR, rows.values())
         with ThreadPoolExecutor(max_workers=6) as pool:
             verified = [row for row in pool.map(with_photo, rows.values()) if row]
         save_products(DB_PATH, kind, verified)
