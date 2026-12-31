@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterable, List, Tuple
 from urllib.parse import urlsplit
 
 from ..common.files import file_version
+from ..common.sqlite import open_for_reading
 from ..common.url_safety import PRODUCT_PAGE_HOSTS
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ def read_products(path: Any) -> Products:
 
 def _read_table(path: Path) -> Products:
     products: Products = {}
-    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=READ_LOCK_SECONDS)) as conn:
+    with closing(open_for_reading(path, READ_LOCK_SECONDS)) as conn:
         conn.execute('BEGIN')
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='retail_products'").fetchone():
             return _NO_PRODUCTS

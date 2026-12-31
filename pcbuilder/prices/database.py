@@ -17,6 +17,7 @@ from .. import runtime as state
 from ..common.display import resolution_key
 from ..common.files import file_stamp
 from ..common.numbers import safe_float, safe_int
+from ..common.sqlite import open_for_reading
 from ..products.graphics_names import vendor_normalize
 from ..products.name_matching import compatible_price_name
 from ..products.product_pages import normalize_product_url
@@ -115,8 +116,7 @@ def _ensure_db_connection(create: bool = False) -> Optional[sqlite3.Connection]:
     if not state.DB_PATH.exists():
         return None
     # Reading never needs write access, so a mistake elsewhere cannot change the data.
-    conn = (sqlite3.connect(str(state.DB_PATH)) if create else
-            sqlite3.connect(state.DB_PATH.resolve().as_uri() + '?mode=ro', uri=True))
+    conn = sqlite3.connect(str(state.DB_PATH)) if create else open_for_reading(state.DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 

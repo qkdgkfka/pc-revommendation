@@ -18,6 +18,7 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 import zlib
 
+from ..common.sqlite import open_for_reading
 from ..products.product_pages import product_page_key
 from .price_age import seen_at, timestamp
 
@@ -95,7 +96,7 @@ def recorded_prices(folder: Path, keys: Optional[Iterable[str]] = None) -> List[
     if not path.exists():
         return []
     try:
-        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=LOCK_SECONDS)) as conn:
+        with closing(open_for_reading(path, LOCK_SECONDS)) as conn:
             if keys is None:
                 return conn.execute(_READ_PRICES).fetchall()
             wanted, rows = list(keys), []

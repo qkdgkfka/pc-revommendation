@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any, ContextManager, Dict, Iterable, Optional, Tuple, Union
 
+from ..common.sqlite import open_for_reading
 from ..paths import DATA_DIR
 
 AnyPath = Union[str, Path]
@@ -40,7 +41,7 @@ def digest(value: Any) -> str:
 
 
 def _open_for_reading(path: AnyPath) -> ContextManager[sqlite3.Connection]:
-    return closing(sqlite3.connect(Path(path).absolute().as_uri() + '?mode=ro', uri=True, timeout=1))
+    return closing(open_for_reading(Path(path), timeout=1))
 
 
 def save_snapshot(snapshot: Snapshot, path: Optional[AnyPath] = None) -> None:
